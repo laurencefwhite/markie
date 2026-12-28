@@ -63,10 +63,6 @@ Highlights and comments in the exports:
 * `server/server.js` – dependency-free HTTP server for the web version
 * `templates/reference.docx` – default Word template
 
-# Towards a subscription product
-
-Not built yet. The intended shape: a small cloud service that issues licence keys and handles annual billing (for example Stripe subscriptions), with the desktop app checking a signed licence token at start-up and caching it for offline use. Export would be the natural feature to gate. The web version would need user accounts in place of the token, and a server with pandoc and LibreOffice installed, since Word COM is Windows-only.
-
 # Opening Word documents
 
 Open (Ctrl+O) accepts .docx, and Markie is listed under "Open with" for .docx files (Word stays the default). The Word file is converted with pandoc (`core/importer.js`, `core/docx-import.lua`) to a new `<name>.md` beside it, with `_1`, `_2` added if that name is taken, and images in `<name>_media`. The .docx is never modified.
