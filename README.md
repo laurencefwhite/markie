@@ -27,7 +27,7 @@ Open with the cog button or Ctrl+,. Settings are remembered between sessions: th
 View:
 
 * Theme – System (follows Windows), Light or Dark.
-* Text width – the width of the text column in the WYSIWYG view, as a share of the screen's width: a third by default, up to full width. The column is centred and never wider than the window.
+* Text width – the width of the text column in the WYSIWYG view, as a share of the window: 40% by default. The column is centred and follows the window as it is resized, kept between 560px and 1,400px; the slider's 100% setting is full width with no cap.
 
 Export:
 

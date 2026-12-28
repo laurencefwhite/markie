@@ -6,7 +6,7 @@
   const DEFAULTS = {
     font: 'Template default', headingScheme: 'legal', paraNumbering: false,
     paraScheme: 'plain', previewNumbering: true, templatePath: '', author: '', initials: '',
-    theme: 'system', textWidth: 33, highlight: 'yellow'
+    theme: 'system', textWidth: 40, highlight: 'yellow'
   };
   // The desktop app keeps its settings in a file (see electron/main.js); the web version,
   // and a desktop install from before the file existed, in the browser's local storage.
@@ -345,11 +345,13 @@
     if (ui && ui.classList.contains('toastui-editor-dark') !== dark) ui.classList.toggle('toastui-editor-dark', dark);
   }
 
-  // The width of the text column, as a share of the screen's width (a third by default).
+  // The width of the text column, as a share of the window's editor area (40% by default),
+  // so that it changes as the window is resized.
   function applyTextWidth() {
-    const px = Math.round((window.screen.width * settings.textWidth) / 100);
-    document.documentElement.style.setProperty('--text-width', settings.textWidth >= 100 ? 'none' : `${px}px`);
-    $('textWidthValue').textContent = settings.textWidth >= 100 ? 'full width' : `${settings.textWidth}% of the screen (${px}px)`;
+    const full = settings.textWidth >= 100;
+    document.documentElement.style.setProperty('--text-width', `${Math.min(100, settings.textWidth)}%`);
+    document.documentElement.style.setProperty('--text-max', full ? '100%' : '1400px');
+    $('textWidthValue').textContent = full ? 'full width' : `${settings.textWidth}% of the window (560–1400px)`;
   }
 
   function fill(select, entries) {

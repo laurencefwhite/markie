@@ -219,7 +219,11 @@ button.icon {
 .toastui-editor-contents h1, .toastui-editor-contents h2 { border-bottom: 0; }
 
 .toastui-editor-ww-container .toastui-editor-contents {
-  max-width: var(--text-width, 820px);
+  /* A share of the editor area, so it follows the window, kept between 560px and 1400px
+     for a readable line length (and never wider than the area itself). At 100% there is no cap. */
+  width: var(--text-width, 40%);
+  min-width: min(100%, 560px);
+  max-width: min(100%, var(--text-max, 1400px));
   margin: 0 auto;
   padding: 28px 40px 80px;
 }
