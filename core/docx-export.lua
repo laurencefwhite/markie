@@ -20,10 +20,9 @@ function Span(el)
   end
   if not colour then return nil end
   local content = el.content
-  if el.classes:includes('mark') then
+  -- [text]{.pink} with no ==...== inside is a highlight in that colour as well.
+  if el.classes:includes('mark') or not has_mark(el) then
     content = { pandoc.Span(content, pandoc.Attr('', { 'mark' })) }
-  elseif not has_mark(el) then
-    return nil
   end
   count = count + 1
   local id = 900000 + count

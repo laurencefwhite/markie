@@ -491,11 +491,9 @@ button.outline { border-color: var(--line); margin-top: 4px; }
 .mm-sup { vertical-align: super; font-size: 0.8em; line-height: 0; }
 .mm-sub { vertical-align: sub; font-size: 0.8em; line-height: 0; }
 
-.mm-attr, .mm-span {
-  color: var(--muted);
-}
+/* pandoc attribute syntax is applied, not shown; it stays in the text and in the Markdown view */
+.mm-hidden, .mm-attr { display: none; }
 
-.mm-attr { font: 0.6em/1 Consolas, monospace; font-weight: normal; }
 
 .toastui-editor-contents p.mm-div {
   font: 12px/1.6 Consolas, monospace;

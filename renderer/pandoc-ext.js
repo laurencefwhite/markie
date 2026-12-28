@@ -156,6 +156,9 @@
     store = new Map();
     return mapOutsideCode(liftTitle(md), (s) => commentsToEditor(s)
       .replace(new RegExp(`\\\\?\\[==(?=\\S)([^=\\n]*?\\S)==\\\\?\\]\\{\\.(${OTHER_COLOURS})\\}`, 'g'), '<mark data-hl="$2">$1</mark>')
+      // [text]{.pink} and [text]{.mark .pink}: a colour class on its own is that highlight too.
+      .replace(new RegExp(`\\[((?:[^[\\]\\n]|\\[[^[\\]\\n]*\\])+?)\\]\\{(?:\\.mark\\s+)?\\.(${NAMES.join('|')})\\}`, 'g'),
+        (m, inner, c) => (c === 'yellow' ? `<mark>${inner}</mark>` : `<mark data-hl="${c}">${inner}</mark>`))
       .replace(new RegExp(`==(${DELIMS}+)==`, 'g'), '$1')
       .replace(/==(?=\S)([^=\n]*?\S)==/g, '<mark>$1</mark>'))
       .split('\n').map(padCells).join('\n');
@@ -274,11 +277,30 @@
     [/\^\[[^\]]*\]/g, 'mm-fnref'],
     [/\^[^\s^[\]]+\^/g, 'mm-sup'],
     [/(?<!~)~[^\s~]+~(?!~)/g, 'mm-sub'],
-    [/\[[^\]]*\]\{[^}]*\}/g, 'mm-span'],
     // A URL or other long unbroken string may break anywhere, so that it cannot force a table wide.
     [/[^\s￼]{20,}/g, 'mm-long']
   ];
   const HEADING_ATTR = /\s*\{[^}]*\}\s*$/;
+  // pandoc attributes are applied and hidden, not shown: {width="3cm" .portrait} after an image
+  // (￼ stands for the image in a block's text), and [text]{#id .class key="val"}.
+  const IMAGE_ATTR = /￼\{([^}\n]*)\}/g;
+  const SPAN_ATTR = /\[((?:[^[\]]|\[[^[\]]*\])*)\]\{([^}\n]*)\}/g;
+
+  function parseAttrs(s) {
+    const out = { classes: [], keys: {} };
+    s.replace(/\.([\w-]+)|#([\w-]+)|([\w-]+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g, (m, cls, id, key, a, b, c) => {
+      if (cls) out.classes.push(cls);
+      else if (id) out.keys.id = id;
+      else out.keys[key] = a !== undefined ? a : b !== undefined ? b : c;
+    });
+    return out;
+  }
+
+  // A width or height with a unit (3cm, 50%) is used as it is; a bare number is in pixels.
+  function cssSize(v) {
+    if (/^\d+(\.\d+)?$/.test(v)) return `${v}px`;
+    return /^\d+(\.\d+)?(px|cm|mm|in|pt|pc|em|rem|%)$/.test(v) ? (v.endsWith('in') ? `${parseFloat(v) * 96}px` : v) : null;
+  }
 
   function textOf(node) {
     let text = '';
@@ -332,7 +354,7 @@
           return false;
         }
         // Image-only paragraphs carry no text, so the export does not number them.
-        if (text && /^[￼\s]*$/.test(text)) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'mm-image' }));
+        if (text && /^[￼\s]*$/.test(text.replace(IMAGE_ATTR, '￼'))) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'mm-image' }));
         // Word gives these paragraphs the div's custom style, so they are not numbered.
         if (divs.includes(true)) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'mm-styled' }));
         const def = /^\[\^[^\]\s]+\]:/.exec(text);
@@ -351,9 +373,29 @@
         }
       }
       if (name !== 'codeBlock') {
+        let m;
+        IMAGE_ATTR.lastIndex = 0;
+        while ((m = IMAGE_ATTR.exec(text))) {
+          const at = start + m.index;
+          const attrs = parseAttrs(m[1]);
+          const size = ['width', 'height'].map((k) => (attrs.keys[k] && cssSize(attrs.keys[k]) ? `${k}:${cssSize(attrs.keys[k])}` : '')).filter(Boolean);
+          const spec = {};
+          if (size.length) spec.style = size.join(';');
+          if (attrs.classes.length) spec.class = attrs.classes.map((c) => `mm-img-${c}`).join(' ');
+          if (doc.nodeAt(at) && doc.nodeAt(at).type.name === 'image') decos.push(Decoration.node(at, at + 1, spec));
+          decos.push(Decoration.inline(at + 1, at + m[0].length, { class: 'mm-hidden' }));
+        }
+        SPAN_ATTR.lastIndex = 0;
+        while ((m = SPAN_ATTR.exec(text))) {
+          const at = start + m.index;
+          const inner = at + 1 + m[1].length;
+          const classes = parseAttrs(m[2]).classes.map((c) => `mm-sp-${c}`).join(' ');
+          decos.push(Decoration.inline(at, at + 1, { class: 'mm-hidden' }));
+          if (m[1]) decos.push(Decoration.inline(at + 1, inner, { class: `mm-sp ${classes}`.trim() }));
+          decos.push(Decoration.inline(inner, at + m[0].length, { class: 'mm-hidden' }));
+        }
         for (const [re, cls] of INLINE_RULES) {
           re.lastIndex = 0;
-          let m;
           while ((m = re.exec(text))) decos.push(Decoration.inline(start + m.index, start + m.index + m[0].length, { class: cls }));
         }
       }

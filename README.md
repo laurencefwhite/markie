@@ -78,7 +78,11 @@ Open (Ctrl+O) accepts .docx, and Markie is listed under "Open with" for .docx fi
 * Floating palette: selecting text shows a small palette beside it with bold, italic, strikethrough, highlight and comment. The highlight and comment buttons there behave as in the toolbar. A left or right click inside highlighted text shows the same palette, and its buttons then act on the whole of that highlight; the cursor stays where it was clicked, and the palette goes away on typing or clicking elsewhere.
 * Title and subtitle: the YAML `title:` and `subtitle:` are edited in place at the top of the document, styled as in the export. The T button cycles a paragraph through title, subtitle and normal, and is how a title is added to a document without one. They are written back to the YAML front matter on save; any other YAML keys are kept but only shown in the Markdown view.
 * The Markdown view (Ctrl+M) is the raw pane: it shows the file exactly as it is saved.
-* Footnotes (`[^1]`, `[^1]: …`, `^[inline]`), superscript `^x^`, subscript `~x~`, heading attributes, fenced divs (`::: {custom-style="Quote"}`) and bracketed spans stay as text in the WYSIWYG view but are styled, and are no longer escaped on save (`renderer/pandoc-ext.js`).
+* Footnotes (`[^1]`, `[^1]: …`, `^[inline]`), superscript `^x^`, subscript `~x~` and fenced divs (`::: {custom-style="Quote"}`) stay as text in the WYSIWYG view but are styled, and are no longer escaped on save (`renderer/pandoc-ext.js`).
+* pandoc attributes are applied in the WYSIWYG view and not shown; they stay in the file and can be edited in the Markdown view:
+    * images – `![Name](photo.jpg){width="3cm"}` or `{width=120 height=120 .portrait}` sizes the image (a bare number is pixels; cm, mm, in, pt, em and % are used as given) and adds the class `mm-img-portrait`;
+    * bracketed spans – `[text]{#id .warn key="val"}` shows only the text, with the class `mm-sp-warn` as a CSS hook; a colour class on its own, `[text]{.pink}`, is a highlight in that colour (and is saved as `[==text==]{.pink}`);
+    * headings – `# Title {#intro .lead}` shows only the title.
 * Headings marked `{-}` or `{.unnumbered}` are left unnumbered in the export and in the editor preview.
 * Paragraphs inside a `custom-style` div take that Word style and are not given paragraph numbers.
 
