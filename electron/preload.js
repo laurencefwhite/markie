@@ -13,8 +13,14 @@ contextBridge.exposeInMainWorld('markieHost', {
   setTheme: (theme) => ipcRenderer.send('theme', theme),
   chooseTemplate: () => ipcRenderer.invoke('chooseTemplate'),
   openExternal: (filePath) => ipcRenderer.invoke('openExternal', filePath),
+  ready: () => ipcRenderer.send('ready'),
   setState: (state) => ipcRenderer.send('state', state),
   closeWindow: () => ipcRenderer.send('closeWindow'),
   closeNow: () => ipcRenderer.send('closeNow'),
+  closeAborted: () => ipcRenderer.send('closeAborted'),
+  quit: () => ipcRenderer.send('quit'),
+  newTab: () => ipcRenderer.send('newTab'),
+  switchTab: (delta) => ipcRenderer.send('switchTab', delta),
+  onSettings: (cb) => ipcRenderer.on('settings', (e, settings) => cb(settings)),
   onMenu: (cb) => ipcRenderer.on('menu', (e, action) => cb(action))
 });

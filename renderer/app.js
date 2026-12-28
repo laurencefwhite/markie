@@ -6,7 +6,7 @@
   const DEFAULTS = {
     font: 'Template default', headingScheme: 'legal', paraNumbering: false,
     paraScheme: 'plain', previewNumbering: true, templatePath: '', author: '', initials: '',
-    theme: 'system', textWidth: 40, highlight: 'yellow'
+    theme: 'system', textWidth: 40, highlight: 'yellow', commentWidth: 0
   };
   // The desktop app keeps its settings in a file (see electron/main.js); the web version,
   // and a desktop install from before the file existed, in the browser's local storage.
@@ -52,18 +52,39 @@
     $('docName').textContent = doc.path || 'Untitled.md';
     $('docName').title = doc.path || '';
     $('dirty').textContent = doc.dirty ? '● unsaved' : '';
-    host.setState({ dirty: doc.dirty, name: baseName(doc.path) });
+    host.setState({ dirty: doc.dirty, name: baseName(doc.path), path: doc.path });
   }
 
-  function updateWords() {
-    const text = markdown().replace(/^---[\s\S]*?\n---\n/, '').replace(/\[[^\]\n]*\]\{\.comment-(?:start|end)[^}\n]*\}/g, '');
+  function updateWords(md) {
+    const text = (md === undefined ? markdown() : md).replace(/^---[\s\S]*?\n---\n/, '').replace(/\[[^\]\n]*\]\{\.comment-(?:start|end)[^}\n]*\}/g, '');
     const n = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
     $('words').textContent = `${n} word${n === 1 ? '' : 's'}`;
   }
 
-  function checkDirty() {
-    doc.dirty = markdown() !== doc.saved;
+  function checkDirty(md) {
+    doc.dirty = (md === undefined ? markdown() : md) !== doc.saved;
     updateState();
+  }
+
+  // Converting the whole document back to Markdown is slow in a long document, so an edit
+  // marks the document unsaved at once and the exact check and word count follow a pause.
+  let loading = false;
+  let pending = null;
+  function settle() {
+    clearTimeout(pending);
+    pending = null;
+    const md = markdown();
+    checkDirty(md);
+    updateWords(md);
+  }
+  function touched() {
+    if (loading) return;
+    if (!doc.dirty) {
+      doc.dirty = true;
+      updateState();
+    }
+    clearTimeout(pending);
+    pending = setTimeout(settle, 300);
   }
 
   function formatDate(iso) {
@@ -82,13 +103,13 @@
     const text = card.querySelector('textarea');
     text.addEventListener('input', () => {
       comments.setText(id, text.value);
-      checkDirty();
+      touched();
     });
     card.querySelector('button').addEventListener('click', (e) => {
       e.stopPropagation();
       comments.remove(id);
     });
-    card.addEventListener('click', (e) => comments.select(id, e.target !== text));
+    card.addEventListener('click', (e) => comments.select(id, e.target !== text, true));
     return card;
   }
 
@@ -162,30 +183,40 @@
     try {
       if (editor.isWysiwygMode()) {
         editor.setMarkdown(MarkiePandoc.toEditor(content), false);
-        if (!content.trim() || markdown().trim()) return true;
+        const md = markdown();
+        if (!content.trim() || md.trim()) return { shown: true, md };
       } else {
         editor.setMarkdown(content, false);
-        return true;
+        return { shown: true, md: markdown() };
       }
     } catch (e) { /* fall through */ }
     editor.changeMode('markdown', true);
     editor.setMarkdown(content, false);
     syncModeButton();
-    return false;
+    return { shown: false, md: markdown() };
   }
 
   function load(file) {
     const content = file ? file.content : '';
     setBase(file ? file.path : null);
-    const shown = setContent(content);
+    let shown;
+    let md;
+    loading = true;
+    try {
+      ({ shown, md } = setContent(content));
+    } finally {
+      loading = false;
+    }
+    clearTimeout(pending);
+    pending = null;
     doc.path = file ? file.path : null;
     panel = 'auto';
     if (!shown) flash('This file could not be shown in the WYSIWYG view, so it is open in the Markdown view.', { error: true });
     else if (file && file.importedFrom) flash(`Imported from ${baseName(file.importedFrom)} – the Word file is unchanged`);
-    doc.saved = markdown();
+    doc.saved = md;
     doc.dirty = false;
     updateState();
-    updateWords();
+    updateWords(md);
     editor.moveCursorToStart();
   }
 
@@ -200,6 +231,7 @@
   }
 
   function confirmDiscard() {
+    if (pending) settle();
     return !doc.dirty || confirm('Discard unsaved changes?');
   }
 
@@ -237,7 +269,7 @@
       if (!out) return flash('');
       flash(`Exported ${baseName(out)}`, host.openExternal ? { link: () => host.openExternal(out) } : {});
     } catch (e) {
-      flash(`${label} export failed: ${cleanError(e)}`, { error: true });
+      flash(`${label} export failed: ${cleanError(e)}`, { error: true, sticky: true });
     } finally {
       document.body.classList.remove('busy');
     }
@@ -257,9 +289,10 @@
   }
 
   const actions = {
-    new: () => confirmDiscard() && load(null),
+    // The desktop app opens another tab; the web version has one document, which is replaced.
+    new: () => (host.newTab ? host.newTab() : confirmDiscard() && load(null)),
     open: async () => {
-      if (!confirmDiscard()) return;
+      if (!host.newTab && !confirmDiscard()) return;
       try {
         const file = await host.open(importOptions());
         if (file) load(file);
@@ -269,12 +302,27 @@
     },
     save: () => save(false),
     saveAs: () => save(true),
-    saveAndClose: async () => { if (await save(false)) host.closeNow(); },
+    saveAndClose: async () => {
+      if (await save(false)) host.closeNow();
+      else if (host.closeAborted) host.closeAborted();
+    },
     exportDocx: () => exportAs('docx'),
     exportPdf: () => exportAs('pdf'),
     toggleMode,
     settings: toggleSettings,
-    close: () => host.closeWindow && host.closeWindow(),
+    close: () => {
+      if (pending) settle();
+      if (host.closeWindow) host.closeWindow();
+    },
+    quit: () => host.quit && host.quit(),
+    undo: () => editor.exec('undo'),
+    redo: () => editor.exec('redo'),
+    cut: () => document.execCommand('cut'),
+    copy: () => document.execCommand('copy'),
+    selectAll: () => document.execCommand('selectAll'),
+    find: () => MarkieFind.open(),
+    nextTab: () => host.switchTab && host.switchTab(1),
+    prevTab: () => host.switchTab && host.switchTab(-1),
     highlight: () => MarkieTools.apply('highlight'),
     comment: () => MarkieTools.apply('comment'),
     toggleComments: () => {
@@ -354,6 +402,40 @@
     $('textWidthValue').textContent = full ? 'full width' : `${settings.textWidth}% of the window (560–1400px)`;
   }
 
+  // The comments panel takes two thirds of the space beside the text column, until it is
+  // dragged to a width of its own (commentWidth, in pixels; 0 means not yet dragged).
+  function applyCommentWidth() {
+    const w = window.innerWidth;
+    let width = settings.commentWidth;
+    if (!width) {
+      const column = settings.textWidth >= 100 ? w : Math.min(w, Math.max(560, Math.min(1400, w * settings.textWidth / 100)));
+      width = 0.67 * (w - column) / 2;
+    }
+    $('comments').style.width = `${Math.round(Math.max(220, Math.min(w * 0.6, width)))}px`;
+  }
+
+  function initCommentGrip() {
+    const grip = $('commentGrip');
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      grip.classList.add('dragging');
+    });
+    grip.addEventListener('pointermove', (e) => {
+      if (!grip.classList.contains('dragging')) return;
+      settings.commentWidth = Math.round(window.innerWidth - e.clientX);
+      applyCommentWidth();
+    });
+    const done = () => {
+      if (!grip.classList.contains('dragging')) return;
+      grip.classList.remove('dragging');
+      persist();
+    };
+    grip.addEventListener('pointerup', done);
+    grip.addEventListener('pointercancel', done);
+    window.addEventListener('resize', applyCommentWidth);
+  }
+
   function fill(select, entries) {
     select.innerHTML = '';
     for (const [value, label] of entries) select.add(new Option(label, value));
@@ -393,7 +475,7 @@
   }
 
   // Shows the current settings in the drawer's controls and applies them.
-  function showSettings() {
+  function showSettings(save = true) {
     for (const id of ['font', 'headingScheme', 'paraScheme', 'theme', 'textWidth', 'author', 'initials']) $(id).value = settings[id];
     for (const id of ['paraNumbering', 'previewNumbering']) $(id).checked = settings[id];
     if (host.setTheme) host.setTheme(settings.theme);
@@ -401,7 +483,13 @@
     setAuthor();
     applyTheme();
     applyTextWidth();
-    persist();
+    applyCommentWidth();
+    if (save) persist();
+    else {
+      renderNumbering();
+      renderExample();
+      renderTemplate();
+    }
   }
 
   function initSettings() {
@@ -428,6 +516,7 @@
     $('textWidth').oninput = () => {
       settings.textWidth = Number($('textWidth').value);
       applyTextWidth();
+      applyCommentWidth();
       persist();
     };
     for (const id of ['author', 'initials']) {
@@ -459,30 +548,67 @@
   // of the same keys (Ctrl+S is its strikethrough), and a key the page has used never reaches
   // the application menu.
   const SHORTCUTS = {
-    s: 'save', 'shift+s': 'saveAs', o: 'open', n: 'new', m: 'toggleMode', ',': 'settings', w: 'close',
+    s: 'save', 'shift+s': 'saveAs', o: 'open', n: 'new', m: 'toggleMode', ',': 'settings', w: 'close', f: 'find',
+    tab: 'nextTab', 'shift+tab': 'prevTab', q: 'quit',
     'shift+h': 'highlight', 'alt+m': 'comment', 'shift+w': 'exportDocx', 'shift+p': 'exportPdf'
   };
+  // With Alt (Option on a Mac) held, the key pressed is taken from its position on the
+  // keyboard: on a Mac, Option changes the character a key gives (Option+M is µ).
+  const keyOf = (e) => (e.altKey && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.key).toLowerCase();
+
+  // Windows opens a menu with Alt and its letter, and an item with the item's letter (Alt+I, M
+  // inserts a comment). A Mac has no such keys, so there the same pairs are taken here, with Option.
+  const MENU_KEYS = {
+    f: { n: 'new', o: 'open', s: 'save', a: 'saveAs', i: 'importAnnotations', w: 'exportDocx', p: 'exportPdf', t: 'settings', c: 'close', x: 'quit' },
+    e: { u: 'undo', r: 'redo', t: 'cut', c: 'copy', a: 'selectAll', f: 'find', h: 'highlight' },
+    i: { m: 'comment', h: 'highlight' },
+    v: { w: 'toggleMode', c: 'toggleComments', n: 'nextTab', p: 'prevTab' }
+  };
+  let menuKeys = null;
+  document.addEventListener('keydown', (e) => {
+    if (!/Mac/.test(navigator.platform) || ['Alt', 'Shift', 'Control', 'Meta'].includes(e.key)) return;
+    const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
+    const plain = !(e.ctrlKey || e.metaKey);
+    if (menuKeys) {
+      const action = plain && menuKeys[key];
+      menuKeys = null;
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      actions[action]();
+    } else if (plain && e.altKey && !e.shiftKey && MENU_KEYS[key]) {
+      e.preventDefault();
+      e.stopPropagation();
+      menuKeys = MENU_KEYS[key];
+      const chosen = menuKeys;
+      setTimeout(() => { if (menuKeys === chosen) menuKeys = null; }, 4000);
+    }
+  }, true);
+
   document.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey)) return;
-    const action = SHORTCUTS[(e.shiftKey ? 'shift+' : '') + (e.altKey ? 'alt+' : '') + e.key.toLowerCase()];
+    const action = SHORTCUTS[(e.shiftKey ? 'shift+' : '') + (e.altKey ? 'alt+' : '') + keyOf(e)];
     if (!action || !actions[action]) return;
     e.preventDefault();
     e.stopPropagation();
     actions[action]();
   }, true);
 
-  editor.on('change', () => {
-    checkDirty();
-    clearTimeout(updateWords.t);
-    updateWords.t = setTimeout(updateWords, 300);
-  });
+  editor.on('change', touched);
   editor.on('changeMode', (mode) => {
     syncModeButton();
     // The Markdown view shows the file exactly as saved (YAML title, ==highlight==);
     // the WYSIWYG view gets the editor's own form of the same content.
     const md = editor.getMarkdown();
     const converted = mode === 'wysiwyg' ? MarkiePandoc.toEditor(md) : MarkiePandoc.fromEditor(md);
-    if (converted !== md) editor.setMarkdown(converted, false);
+    if (converted !== md) {
+      loading = true;
+      try {
+        editor.setMarkdown(converted, false);
+      } finally {
+        loading = false;
+      }
+    }
     renderComments();
   });
   comments.onChange(renderComments);
@@ -490,6 +616,14 @@
   setAuthor();
   if (host.userName) host.userName().then((name) => { osUser = name || ''; setAuthor(); });
   MarkieTools.attach(editor);
+  MarkieFind.attach(editor);
+  // A setting changed in another tab applies here too (and is not saved again from here).
+  if (host.onSettings) {
+    host.onSettings((changed) => {
+      settings = { ...DEFAULTS, ...changed };
+      showSettings(false);
+    });
+  }
   MarkieTools.setColour(settings.highlight);
   document.addEventListener('markie-colour', (e) => {
     if (settings.highlight === e.detail) return;
@@ -510,11 +644,13 @@
   if (host.setTheme) host.setTheme(settings.theme);
   applyTheme();
   applyTextWidth();
+  applyCommentWidth();
+  initCommentGrip();
   systemDark.addEventListener('change', applyTheme);
   // The editor rewrites its own class list when it redraws, which would drop the theme.
   new MutationObserver(applyTheme).observe(document.querySelector('.toastui-editor-defaultUI'), { attributes: true, attributeFilter: ['class'] });
   host.startupFile(importOptions()).then(load, (e) => {
     load(null);
     flash(cleanError(e), { error: true });
-  });
+  }).finally(() => host.ready && host.ready());
 })();

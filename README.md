@@ -7,6 +7,10 @@ subtitle: A lightweight WYSIWYG Markdown editor with Word and PDF export
 
 Desktop (Electron): double-click `Markie.cmd`, or run `npm start`. A file path passed on the command line opens on start-up, so the app can be used with "Open with".
 
+Markie runs as one window with a tab for each open document. Opening another file while Markie is running (for example by double-clicking it) adds a tab to that window; a file that is already open is shown, not opened twice. The strip of tabs appears once there is more than one. Ctrl+N opens a new tab, Ctrl+W closes the current one (the last tab closes the window), and Ctrl+Tab and Ctrl+Shift+Tab move between tabs. Each tab is asked about its own unsaved changes when it, or the window, is closed.
+
+While Markie starts, its logo shows on a transparent splash screen; the window appears once the document is in it.
+
 Web (same front end, exports done on the server): `npm run server`, then browse to `http://localhost:3210/`. Set `PORT` to change the port.
 
 The app runs as `node_modules\electron\dist\Markie.exe`, a copy of Electron's executable with Markie's icon and name embedded (`build/brand-exe.js`, using rcedit), so Windows shows the Markie icon in the taskbar and "Open with". The icon source is `build/icon.svg`; `build/icon.ico` and `renderer/icon.png` are rendered from it.
@@ -51,8 +55,8 @@ Highlights and comments in the exports:
 
 # Layout
 
-* `electron/` – main process and preload (file dialogs, menus, export IPC)
-* `renderer/` – the editor UI; `tools.js` is the highlight and comment tools and the floating palette; `platform.js` supplies browser equivalents when not running in Electron
+* `electron/` – main process (the window, its tabs, file dialogs, menus, export IPC) and the preloads for a document's page and for the tab strip
+* `renderer/` – the editor UI; `tools.js` is the highlight and comment tools and the floating palette; `find.js` is the find bar; `tabs.html` is the tab strip and `splash.html` the splash screen; `platform.js` supplies browser equivalents when not running in Electron
 * `core/` – export pipeline, shared by Electron and the server; Word import (`importer.js`); reading comments and highlights from a PDF or Word file (`annotations.js`)
 * `shared/schemes.js` – numbering schemes and fonts, used by both the exporter and the editor preview
 * `shared/highlights.js` – the five highlight colours and the mapping to and from Word and PDF colours
@@ -88,11 +92,11 @@ Open (Ctrl+O) accepts .docx, and Markie is listed under "Open with" for .docx fi
 
 # Comments
 
-* Add: select text, or place the cursor for a comment on an empty span, then the toolbar button (the callout), Edit > Comment or Ctrl+Alt+M. The comment is typed in the Comments panel on the right.
+* Add: select text, or place the cursor for a comment on an empty span, then the toolbar button (the callout), Insert > Comment (Alt+I, then M) or Ctrl+Alt+M. The comment is typed in the Comments panel on the right.
 * A double-click on the comment button keeps the tool on, so that every selection made gets a comment box, until Esc or another click on the tool.
-* The commented text is tinted and starts with a small marker. Clicking the marker selects the comment's card; clicking a card moves to its text. ✕ on a card deletes the comment; deleting the marker in the text does the same.
-* The panel shows whenever the document has comments; View > Comments panel hides or shows it.
-* The author and initials come from "Comment author" and "Initials" in the settings (the Windows user name if no author is set).
+* The commented text is tinted and starts with a small marker. Clicking the marker selects the comment's card; clicking a card brings its text to the middle of the view, where it is marked more strongly than the other comments. ✕ on a card deletes the comment; deleting the marker in the text does the same.
+* The panel shows whenever the document has comments; View > Comments panel hides or shows it. Its left edge can be dragged to resize it. Until it is dragged, it takes 67% of the space between the text column and the edge of the window (at least 220px); "Revert to defaults" returns it to that.
+* The author and initials come from "Comment author" and "Initials" in the settings (the Windows user name if no author is set). The same name is written to the properties of the Word and PDF exports: as the author, unless the document's YAML block has its own `author:`, and (in Word) as the person who last saved it. No other name is written to an export; the properties of the Word template are not carried over.
 * Saved in pandoc's own form for Word comments, so pandoc converts them to and from Word comments without Markie: `[comment text]{.comment-start id="1" author="…" date="…"}commented text[]{.comment-end id="1"}`. A comment on an empty span has nothing between the two.
 * Comments can overlap and can run across paragraphs. Comment text is a single paragraph.
 
@@ -115,7 +119,13 @@ File > Import comments and highlights… reads a PDF or Word copy of the open do
 
 # Shortcuts
 
-Ctrl+N new, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+W close the window, Ctrl+M switch view, Ctrl+, settings, Ctrl+Shift+H highlight, Ctrl+Alt+M comment, Ctrl+Shift+W export to Word, Ctrl+Shift+P export to PDF. These are handled in `renderer/app.js` ahead of the editor, which would otherwise keep some of them for itself (Ctrl+S is the editor's own strikethrough shortcut, and used to stop Save from running). Closing asks about saving only when there are unsaved changes.
+Ctrl+N new, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+W close the tab, Ctrl+Q quit, Ctrl+Tab next tab, Ctrl+F find, Ctrl+M switch view, Ctrl+, settings, Ctrl+Shift+H highlight, Ctrl+Alt+M comment, Ctrl+Shift+W export to Word, Ctrl+Shift+P export to PDF. These are handled in `renderer/app.js` ahead of the editor, which would otherwise keep some of them for itself (Ctrl+S is the editor's own strikethrough shortcut, and used to stop Save from running). Closing asks about saving only when there are unsaved changes.
+
+Find (Ctrl+F, or Edit > Find) opens a bar at the top right of the editor: Enter goes to the next match, Shift+Enter to the previous one, and Esc closes the bar with the current match selected. The search ignores case.
+
+Every menu and menu item has an Alt key: Alt+F, Alt+E, Alt+I and Alt+V open File, Edit, Insert and View, and the underlined letter then chooses an item (Alt+I then M inserts a comment; Alt+F then S saves).
+
+On a Mac, Cmd takes the place of Ctrl and Option the place of Alt in all of these. A Mac has no Alt-key menus, so the Option pairs (Option+I then M, and so on) are handled by Markie itself, in `renderer/app.js`; the Mac keys have not been tried on a Mac.
 
 # Errors
 

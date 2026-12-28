@@ -160,6 +160,17 @@ button.icon {
 }
 
 .comments[hidden] { display: none; }
+
+.grip {
+  flex: none;
+  width: 7px;
+  margin-right: -4px;
+  z-index: 2;
+  cursor: col-resize;
+}
+
+.grip:hover, .grip.dragging { background: var(--accent); opacity: 0.5; }
+.grip:has(+ .comments[hidden]) { display: none; }
 .comments h2 { font-size: 15px; margin: 0; }
 .comments .hint { color: var(--muted); font-size: 12.5px; }
 
@@ -450,13 +461,47 @@ button.outline { border-color: var(--line); margin-top: 4px; }
 
 .mm-hl-swatch:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+/* Find bar, and the marks on its matches */
+#editor { position: relative; }
+
+.mm-find {
+  position: absolute;
+  top: 54px;
+  right: 26px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--bar);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+.mm-find[hidden] { display: none; }
+.mm-find input { width: 210px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--ink); font: inherit; }
+.mm-find input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.mm-find.none input { outline-color: #d04545; }
+.mm-find-count { min-width: 64px; padding: 0 4px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.mm-find button { padding: 2px 7px; }
+
+::highlight(mm-find) { background-color: #ffe08a; color: #1f2430; }
+::highlight(mm-find-current) { background-color: #ff9a3c; color: #1f2430; }
+
 /* Comments: the anchored span, and the anchor icon at its start */
 .mm-comment {
   background: var(--cm);
   border-bottom: 1px dotted var(--accent);
 }
 
-.mm-comment-active { background: var(--cm-active); }
+/* The comment chosen in the panel stands out in the text. */
+.mm-comment-active {
+  background: var(--cm-active);
+  border-bottom: 2px solid var(--accent);
+  box-shadow: 0 0 0 2px var(--cm-active);
+  border-radius: 2px;
+}
 
 .mm-cm-icon {
   display: inline-block;
@@ -470,7 +515,8 @@ button.outline { border-color: var(--line); margin-top: 4px; }
   cursor: pointer;
 }
 
-.mm-cm-active .mm-cm-icon, .mm-cm-icon:hover { opacity: 1; outline: 2px solid var(--cm-active); }
+.mm-cm-icon:hover { opacity: 1; outline: 2px solid var(--cm-active); }
+.mm-cm-active .mm-cm-icon { opacity: 1; outline: 3px solid var(--cm-active); transform: scale(1.25); }
 
 .mm-fnref {
   color: var(--accent);

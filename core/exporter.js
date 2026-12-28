@@ -4,6 +4,8 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { postProcess } = require('./docx-post');
 const { markDocx, annotatePdf } = require('./pdf-annotate');
+const JSZip = require('jszip');
+const { PDFDocument } = require('pdf-lib');
 
 const DEFAULT_TEMPLATE = path.join(__dirname, '..', 'templates', 'reference.docx');
 const PANDOC = process.env.MARKIE_PANDOC || 'pandoc';
@@ -113,6 +115,23 @@ async function docxToPdf(docxPath, pdfPath) {
   return pdfPath;
 }
 
+// Word leaves the PDF's title and author empty, so they are copied from the Word file.
+async function copyProperties(docxPath, pdfPath) {
+  const zip = await JSZip.loadAsync(fs.readFileSync(docxPath));
+  const core = zip.file('docProps/core.xml') ? await zip.file('docProps/core.xml').async('string') : '';
+  const value = (tag) => {
+    const m = new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`).exec(core);
+    return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim() : '';
+  };
+  const title = value('dc:title');
+  const author = value('dc:creator');
+  if (!title && !author) return;
+  const pdf = await PDFDocument.load(fs.readFileSync(pdfPath), { updateMetadata: false });
+  if (title) pdf.setTitle(title);
+  if (author) pdf.setAuthor(author);
+  fs.writeFileSync(pdfPath, await pdf.save());
+}
+
 function writeOut(target, write) {
   try {
     write();
@@ -135,6 +154,7 @@ async function markdownToPdf(markdown, outPath, opts = {}) {
     if (marked.count) fs.writeFileSync(docx, marked.buffer);
     await docxToPdf(docx, pdf);
     if (marked.count) fs.writeFileSync(pdf, await annotatePdf(fs.readFileSync(pdf), marked));
+    await copyProperties(docx, pdf);
     writeOut(outPath, () => fs.copyFileSync(pdf, outPath));
     return outPath;
   } finally {

@@ -273,6 +273,22 @@ function autofitTables(docDoc) {
   }
 }
 
+// The author named in the settings is recorded as the document's author, unless the document
+// names its own (YAML "author:"), and as the person who last saved it.
+function setAuthor(coreDoc, author) {
+  const CP = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
+  const DC = 'http://purl.org/dc/elements/1.1/';
+  const root = coreDoc.documentElement;
+  const element = (ns, name) => {
+    let el = root.getElementsByTagNameNS(ns, name.split(':')[1])[0];
+    if (!el) el = root.appendChild(coreDoc.createElementNS(ns, name));
+    return el;
+  };
+  const creator = element(DC, 'dc:creator');
+  if (!(creator.textContent || '').trim()) creator.textContent = author;
+  element(CP, 'cp:lastModifiedBy').textContent = author;
+}
+
 async function postProcess(buffer, opts) {
   const zip = await JSZip.loadAsync(buffer);
   const read = async (name) => parse(await zip.file(name).async('string'));
@@ -318,6 +334,11 @@ async function postProcess(buffer, opts) {
     zip.file('word/comments.xml', serialise(commentsDoc));
   }
   if (notesDoc) zip.file('word/footnotes.xml', serialise(notesDoc));
+  if (opts.author && zip.file('docProps/core.xml')) {
+    const coreDoc = await read('docProps/core.xml');
+    setAuthor(coreDoc, opts.author);
+    zip.file('docProps/core.xml', serialise(coreDoc));
+  }
 
   zip.file('word/styles.xml', serialise(stylesDoc));
   zip.file('word/document.xml', serialise(docDoc));

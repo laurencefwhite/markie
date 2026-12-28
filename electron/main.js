@@ -1,12 +1,10 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, Menu, shell, nativeTheme } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { exportDocument, stampedName } = require('../core/exporter');
-const { importDocx } = require('../core/importer');
-const { readAnnotations } = require('../core/annotations');
 const { COLOURS } = require('../shared/highlights');
 
+const MAC = process.platform === 'darwin';
 const ICON = path.join(__dirname, '..', 'build', 'icon.ico');
 
 // The app was called "Markie Mark"; carry its settings across to the new name once.
@@ -18,6 +16,8 @@ if (!fs.existsSync(userData) && fs.existsSync(oldUserData)) {
   } catch (e) { /* start with fresh settings */ }
 }
 app.setAppUserModelId('Markie');
+// A tab's page does not load while Chromium counts the window as covered by other windows.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 const MD_FILTERS = [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }, { name: 'All files', extensions: ['*'] }];
 const OPEN_FILTERS = [
@@ -26,61 +26,233 @@ const OPEN_FILTERS = [
   ...MD_FILTERS
 ];
 let win;
-let dirty = false;
+let splash;
 let forceClose = false;
+let closingAll = false;
+let revealed = false;
+// Each open document is a tab: its own view (and page) inside the one window.
+const tabs = [];
+let active = null;
+let lastId = 0;
+const STRIP = 38;
+
+// A second launch (for example "Open with" on another file) hands its file to this one.
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
 
 function send(action) {
-  if (win) win.webContents.send('menu', action);
+  if (active) active.view.webContents.send('menu', action);
 }
 
 function buildMenu() {
   const item = (label, accelerator, action) => ({ label, accelerator, click: () => send(action) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(MAC ? [{ role: 'appMenu' }] : []),
     {
       label: '&File',
       submenu: [
-        item('New', 'CmdOrCtrl+N', 'new'),
-        item('Open…', 'CmdOrCtrl+O', 'open'),
-        item('Save', 'CmdOrCtrl+S', 'save'),
-        item('Save as…', 'CmdOrCtrl+Shift+S', 'saveAs'),
+        item('&New', 'CmdOrCtrl+N', 'new'),
+        item('&Open…', 'CmdOrCtrl+O', 'open'),
+        item('&Save', 'CmdOrCtrl+S', 'save'),
+        item('Save &as…', 'CmdOrCtrl+Shift+S', 'saveAs'),
         { type: 'separator' },
-        item('Import comments and highlights…', undefined, 'importAnnotations'),
-        item('Export to Word…', 'CmdOrCtrl+Shift+W', 'exportDocx'),
-        item('Export to PDF…', 'CmdOrCtrl+Shift+P', 'exportPdf'),
-        item('Settings…', 'CmdOrCtrl+,', 'settings'),
+        item('&Import comments and highlights…', undefined, 'importAnnotations'),
+        item('Export to &Word…', 'CmdOrCtrl+Shift+W', 'exportDocx'),
+        item('Export to &PDF…', 'CmdOrCtrl+Shift+P', 'exportPdf'),
+        item('Se&ttings…', 'CmdOrCtrl+,', 'settings'),
         { type: 'separator' },
-        item('Close', 'CmdOrCtrl+W', 'close'),
-        { role: 'quit' }
+        item('&Close tab', 'CmdOrCtrl+W', 'close'),
+        ...(MAC ? [] : [{ role: 'quit', label: 'E&xit', accelerator: 'Ctrl+Q' }])
       ]
     },
     {
       label: '&Edit',
       submenu: [
-        { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
-        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' },
-        item('Highlight', 'CmdOrCtrl+Shift+H', 'highlight'),
+        { role: 'undo', label: '&Undo' }, { role: 'redo', label: '&Redo' }, { type: 'separator' },
+        { role: 'cut', label: 'Cu&t' }, { role: 'copy', label: '&Copy' }, { role: 'paste', label: '&Paste' },
+        { role: 'selectAll', label: 'Select &all' }, { type: 'separator' },
+        item('&Find…', 'CmdOrCtrl+F', 'find'),
+        { type: 'separator' },
+        item('&Highlight', 'CmdOrCtrl+Shift+H', 'highlight'),
         {
-          label: 'Highlight colour',
+          label: 'Highlight c&olour',
           submenu: [
             ...Object.entries(COLOURS).map(([name, c]) => item(c.label, undefined, `highlight-${name}`)),
             { type: 'separator' },
             item('No highlight', undefined, 'highlight-none')
           ]
-        },
-        item('Comment', 'CmdOrCtrl+Alt+M', 'comment')
+        }
+      ]
+    },
+    {
+      label: '&Insert',
+      submenu: [
+        item('Co&mment', 'CmdOrCtrl+Alt+M', 'comment'),
+        item('&Highlight', undefined, 'highlight')
       ]
     },
     {
       label: '&View',
       submenu: [
-        item('Toggle WYSIWYG / Markdown', 'CmdOrCtrl+M', 'toggleMode'),
-        item('Comments panel', undefined, 'toggleComments'),
+        item('Toggle &WYSIWYG / Markdown', 'CmdOrCtrl+M', 'toggleMode'),
+        item('&Comments panel', undefined, 'toggleComments'),
+        { type: 'separator' },
+        { label: '&Next tab', accelerator: 'Ctrl+Tab', click: () => switchTab(1) },
+        { label: '&Previous tab', accelerator: 'Ctrl+Shift+Tab', click: () => switchTab(-1) },
         { type: 'separator' },
         { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
-        { type: 'separator' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }
+        { type: 'separator' }, { role: 'togglefullscreen' },
+        { label: 'Toggle developer tools', accelerator: MAC ? 'Alt+Cmd+I' : 'Ctrl+Shift+I', click: () => active && active.view.webContents.toggleDevTools() }
       ]
     }
   ]));
+}
+
+// The logo shows on its own while the editor and the document load; the main window
+// appears once the document is in it.
+function createSplash() {
+  splash = new BrowserWindow({
+    width: 360,
+    height: 360,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    focusable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    icon: ICON
+  });
+  splash.on('closed', () => { splash = null; });
+  splash.loadFile(path.join(__dirname, '..', 'renderer', 'splash.html'));
+}
+
+function showWindow() {
+  if (win && !revealed) {
+    revealed = true;
+    win.setOpacity(1);
+    win.show();
+    layout();
+    if (active) active.view.webContents.focus();
+  }
+  if (splash) splash.close();
+}
+
+function layout() {
+  if (!win) return;
+  const [width, height] = win.getContentSize();
+  const top = tabs.length > 1 ? STRIP : 0;
+  for (const tab of tabs) {
+    tab.view.setVisible(tab === active);
+    if (tab === active) tab.view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
+  }
+}
+
+// The strip of tabs (shown once there is more than one) and the window title follow the tabs.
+function updateTabs() {
+  if (!win) return;
+  win.webContents.send('tabs', tabs.map((t) => ({ id: t.id, name: t.name, path: t.path, dirty: t.dirty, active: t === active })));
+  if (active) win.setTitle(`${active.dirty ? '• ' : ''}${active.name} – Markie`);
+}
+
+function activate(tab) {
+  active = tab;
+  layout();
+  updateTabs();
+  tab.view.webContents.focus();
+}
+
+function switchTab(delta) {
+  if (tabs.length < 2) return;
+  activate(tabs[(tabs.indexOf(active) + delta + tabs.length) % tabs.length]);
+}
+
+const tabOf = (e) => tabs.find((t) => t.view.webContents === e.sender);
+
+// initial: the file the tab opens with, if any (its page asks for it with 'startupFile').
+function openTab(initial) {
+  const view = new WebContentsView({
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#17191e' : '#f7f5f0');
+  const tab = { id: ++lastId, view, initial: initial || null, path: null, name: 'Untitled.md', dirty: false };
+  tabs.push(tab);
+  win.contentView.addChildView(view);
+  view.webContents.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  activate(tab);
+  return tab;
+}
+
+function destroyTab(tab) {
+  const i = tabs.indexOf(tab);
+  if (i < 0) return;
+  tabs.splice(i, 1);
+  win.contentView.removeChildView(tab.view);
+  tab.view.webContents.close();
+  if (active === tab) activate(tabs[Math.min(i, tabs.length - 1)]);
+  else {
+    layout();
+    updateTabs();
+  }
+}
+
+// Asks about unsaved changes; resolves to whether the tab may now be closed.
+function confirmClose(tab) {
+  if (!tab.dirty) return Promise.resolve(true);
+  activate(tab);
+  const choice = dialog.showMessageBoxSync(win, {
+    type: 'question', buttons: ['Save', "Don't save", 'Cancel'], defaultId: 0, cancelId: 2,
+    message: `Save changes to ${tab.name} before closing?`
+  });
+  if (choice === 2) return Promise.resolve(false);
+  if (choice === 1) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    tab.saved = (ok) => {
+      tab.saved = null;
+      resolve(ok);
+    };
+    tab.view.webContents.send('menu', 'saveAndClose');
+  });
+}
+
+// Closing the last tab closes the window.
+async function closeTab(tab) {
+  if (!tab || tab.closing || closingAll) return;
+  tab.closing = true;
+  try {
+    if (!(await confirmClose(tab))) return;
+  } finally {
+    tab.closing = false;
+  }
+  if (tabs.length > 1) return destroyTab(tab);
+  forceClose = true;
+  win.close();
+}
+
+const samePath = (x, y) => path.resolve(x).toLowerCase() === path.resolve(y).toLowerCase();
+const pristine = (tab) => tab && !tab.path && !tab.dirty && !tab.initial;
+
+// A file that is already open is shown, not opened twice; otherwise it gets a tab of its own,
+// which replaces an untouched "Untitled" tab if that is all there is.
+function openInTab(filePath) {
+  const existing = tabs.find((t) => (t.path && samePath(t.path, filePath)) || (t.initial && samePath(t.initial, filePath)));
+  if (existing) return activate(existing);
+  const spare = tabs.length === 1 && pristine(tabs[0]) ? tabs[0] : null;
+  openTab(filePath);
+  if (spare) destroyTab(spare);
+}
+
+function isDocument(a) {
+  try { return /\.(md|markdown|txt|docx)$/i.test(a) && fs.statSync(a).isFile(); } catch (err) { return false; }
+}
+
+function documentArg(argv, dir) {
+  const arg = argv.slice(1).map((x) => (x.startsWith('-') ? x : path.resolve(dir, x))).find((x) => !x.startsWith('-') && isDocument(x));
+  return arg || null;
 }
 
 function createWindow() {
@@ -89,52 +261,85 @@ function createWindow() {
     height: 850,
     minWidth: 640,
     minHeight: 420,
+    show: false,
     title: 'Markie',
     icon: ICON,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+    webPreferences: { preload: path.join(__dirname, 'tabs-preload.js'), contextIsolation: true, nodeIntegration: false }
   });
-  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: 'deny' };
+  // A tab's page does not load in a hidden window either, so until the first document is ready
+  // the window is on screen but fully transparent.
+  win.setOpacity(0);
+  win.showInactive();
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'tabs.html'));
+  win.on('page-title-updated', (e) => e.preventDefault());
+  win.on('resize', layout);
+  const first = openTab(documentArg(process.argv, process.cwd()));
+  // If the page never reports that it is ready, the window is shown anyway.
+  first.view.webContents.once('did-finish-load', () => setTimeout(showWindow, 5000));
+  first.view.webContents.once('did-fail-load', showWindow);
+  win.on('closed', () => {
+    win = null;
+    active = null;
+    tabs.length = 0;
+    if (splash) splash.close();
   });
   win.on('close', (e) => {
-    if (!dirty || forceClose) return;
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'question', buttons: ['Save', "Don't save", 'Cancel'], defaultId: 0, cancelId: 2,
-      message: 'Save changes before closing?'
-    });
-    if (choice === 2) e.preventDefault();
-    else if (choice === 0) {
-      e.preventDefault();
-      send('saveAndClose');
-    }
+    if (forceClose || !tabs.some((t) => t.dirty)) return;
+    e.preventDefault();
+    if (closingAll) return;
+    closingAll = true;
+    (async () => {
+      for (const tab of [...tabs]) {
+        if (!(await confirmClose(tab))) return;
+      }
+      forceClose = true;
+      win.close();
+    })().finally(() => { closingAll = false; });
   });
 }
 
 // A .docx is converted to a new .md beside it, which is then opened.
 async function readDoc(filePath, opts = {}) {
   if (path.extname(filePath).toLowerCase() === '.docx') {
-    const mdPath = await importDocx(filePath, opts);
+    const mdPath = await require('../core/importer').importDocx(filePath, opts);
     return { path: mdPath, content: fs.readFileSync(mdPath, 'utf8'), importedFrom: filePath };
   }
   return { path: filePath, content: fs.readFileSync(filePath, 'utf8') };
 }
 
+// The chosen file loads into the asking tab if that is an untouched "Untitled", otherwise into a tab of its own.
 ipcMain.handle('open', async (e, opts) => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: OPEN_FILTERS });
-  return r.canceled ? null : readDoc(r.filePaths[0], opts);
+  if (r.canceled) return null;
+  const tab = tabOf(e);
+  const existing = tabs.find((t) => t.path && samePath(t.path, r.filePaths[0]));
+  if (existing) {
+    activate(existing);
+    return null;
+  }
+  if (pristine(tab)) return readDoc(r.filePaths[0], opts);
+  openTab(r.filePaths[0]);
+  return null;
 });
-
-ipcMain.handle('openPath', (e, filePath, opts) => readDoc(filePath, opts));
 
 ipcMain.handle('startupFile', (e, opts) => {
-  const isDocument = (a) => {
-    try { return /\.(md|markdown|txt|docx)$/i.test(a) && fs.statSync(a).isFile(); } catch (err) { return false; }
-  };
-  const arg = process.argv.slice(1).find((a) => !a.startsWith('-') && isDocument(a));
-  return arg ? readDoc(path.resolve(arg), opts) : null;
+  const tab = tabOf(e);
+  const initial = tab && tab.initial;
+  if (tab) tab.initial = null;
+  return initial ? readDoc(initial, opts) : null;
 });
+
+// Quitting closes the window, which asks about unsaved changes tab by tab.
+ipcMain.on('quit', () => app.quit());
+ipcMain.on('newTab', () => openTab(null));
+ipcMain.on('switchTab', (e, delta) => switchTab(delta));
+ipcMain.on('tabNew', () => openTab(null));
+ipcMain.on('tabsReady', updateTabs);
+ipcMain.on('tabActivate', (e, id) => {
+  const tab = tabs.find((t) => t.id === id);
+  if (tab) activate(tab);
+});
+ipcMain.on('tabClose', (e, id) => closeTab(tabs.find((t) => t.id === id)));
 
 ipcMain.handle('save', async (e, { filePath, content, saveAs }) => {
   let target = filePath;
@@ -150,6 +355,7 @@ ipcMain.handle('save', async (e, { filePath, content, saveAs }) => {
 });
 
 ipcMain.handle('export', async (e, { kind, markdown, docPath, options }) => {
+  const { exportDocument, stampedName } = require('../core/exporter');
   const ext = kind === 'pdf' ? 'pdf' : 'docx';
   const dir = docPath ? path.dirname(docPath) : app.getPath('documents');
   const r = await dialog.showSaveDialog(win, {
@@ -167,7 +373,7 @@ ipcMain.handle('importAnnotations', async () => {
     properties: ['openFile'], filters: [{ name: 'PDF or Word document', extensions: ['pdf', 'docx'] }]
   });
   if (r.canceled) return null;
-  return { path: r.filePaths[0], annotations: await readAnnotations(r.filePaths[0]) };
+  return { path: r.filePaths[0], annotations: await require('../core/annotations').readAnnotations(r.filePaths[0]) };
 });
 
 ipcMain.handle('userName', () => {
@@ -183,9 +389,15 @@ ipcMain.handle('chooseTemplate', async () => {
 
 ipcMain.handle('openExternal', (e, filePath) => shell.openPath(filePath));
 
+ipcMain.on('ready', showWindow);
+
 ipcMain.on('state', (e, state) => {
-  dirty = state.dirty;
-  if (win) win.setTitle(`${state.dirty ? '• ' : ''}${state.name} – Markie`);
+  const tab = tabOf(e);
+  if (!tab) return;
+  tab.dirty = state.dirty;
+  tab.name = state.name;
+  tab.path = state.path || null;
+  updateTabs();
 });
 
 // Settings are kept in a file in the user data folder, written as soon as one changes,
@@ -200,7 +412,11 @@ ipcMain.on('settingsLoad', (e) => {
   }
 });
 
+// A change made in one tab is passed to the others.
 ipcMain.on('settingsSave', (e, settings) => {
+  for (const tab of tabs) {
+    if (tab.view.webContents !== e.sender) tab.view.webContents.send('settings', settings);
+  }
   try {
     fs.mkdirSync(userData, { recursive: true });
     fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf8');
@@ -212,17 +428,33 @@ ipcMain.on('theme', (e, theme) => {
   nativeTheme.themeSource = ['light', 'dark'].includes(theme) ? theme : 'system';
 });
 
-// Closing this way still asks about unsaved changes (the window's 'close' handler).
-ipcMain.on('closeWindow', () => {
-  if (win) win.close();
+// Ctrl+W closes the tab, asking about unsaved changes.
+ipcMain.on('closeWindow', (e) => closeTab(tabOf(e)));
+
+// The page's answers to 'saveAndClose': saved (so the tab can go), or not saved after all.
+ipcMain.on('closeNow', (e) => {
+  const tab = tabOf(e);
+  if (tab && tab.saved) tab.saved(true);
 });
 
-ipcMain.on('closeNow', () => {
-  forceClose = true;
-  if (win) win.close();
+ipcMain.on('closeAborted', (e) => {
+  const tab = tabOf(e);
+  if (tab && tab.saved) tab.saved(false);
+});
+
+app.on('second-instance', (e, argv, dir) => {
+  if (!win) return;
+  const file = documentArg(argv, dir);
+  if (file) openInTab(file);
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  if (active) active.view.webContents.focus();
 });
 
 app.whenReady().then(() => {
+  if (!primary) return;
+  createSplash();
   buildMenu();
   createWindow();
 });

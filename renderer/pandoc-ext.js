@@ -469,13 +469,20 @@
     wwView.dispatch(tr);
   }
 
-  function selectComment(id, moveCursor) {
+  // With reveal, the anchor is brought to the middle of the view (as far as the document's
+  // start and end allow).
+  function selectComment(id, moveCursor, reveal) {
     activeId = id;
     if (!wwView) return;
     const r = ranges.find((x) => x.id === id);
     let tr = wwView.state.tr.setMeta('mm-comments', true);
-    if (r && moveCursor) tr = tr.setSelection(pm.TextSelection.near(tr.doc.resolve(r.from))).scrollIntoView();
+    if (r && moveCursor) tr = tr.setSelection(pm.TextSelection.near(tr.doc.resolve(r.from)));
+    if (r && moveCursor && !reveal) tr = tr.scrollIntoView();
     wwView.dispatch(tr);
+    if (!reveal) return;
+    if (moveCursor) wwView.focus();
+    const el = wwView.dom.querySelector('.mm-cm-active') || wwView.dom.querySelector('.mm-comment-active');
+    if (el) el.scrollIntoView({ block: 'center' });
   }
 
   function highlightAttrs(colour) {
