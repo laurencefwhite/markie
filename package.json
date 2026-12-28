@@ -1,0 +1,29 @@
+{
+  "name": "markie-mark",
+  "version": "0.1.0",
+  "description": "Markie – a lightweight WYSIWYG Markdown editor with Word and PDF export",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "server": "node server/server.js",
+    "build": "esbuild build/editor-entry.js --bundle --minify --format=iife --global-name=toastui --outfile=renderer/vendor/toastui-editor-all.js",
+    "postinstall": "npm run build && npm run brand",
+    "brand": "node build/brand-exe.js"
+  },
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@toast-ui/editor": "^3.2.2",
+    "@xmldom/xmldom": "^0.8.10",
+    "jszip": "^3.10.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "esbuild": "^0.24.2",
+    "rcedit": "^4.0.1"
+  },
+  "productName": "Markie",
+  "private": true
+}

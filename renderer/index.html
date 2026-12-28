@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file: https: http:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Markie</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="../node_modules/@toast-ui/editor/dist/toastui-editor.css">
+  <link rel="stylesheet" href="../node_modules/@toast-ui/editor/dist/theme/toastui-editor-dark.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand" title="Markie">
+      <img class="logo" src="icon.png" alt="" width="34" height="34">
+      <span class="name"><em>Markie</em></span>
+    </div>
+    <nav class="actions">
+      <button data-action="new" title="New (Ctrl+N)">New</button>
+      <button data-action="open" title="Open (Ctrl+O)">Open</button>
+      <button data-action="save" title="Save (Ctrl+S)">Save</button>
+      <span class="sep"></span>
+      <button data-action="toggleMode" id="modeBtn" title="Toggle WYSIWYG / Markdown (Ctrl+M)">Markdown</button>
+      <span class="sep"></span>
+      <button data-action="exportDocx" class="accent" title="Export to Word (Ctrl+Shift+W)">Word</button>
+      <button data-action="exportPdf" class="accent" title="Export to PDF (Ctrl+Shift+P)">PDF</button>
+      <button data-action="settings" class="icon" title="Settings (Ctrl+,)" aria-label="Settings">⚙</button>
+    </nav>
+  </header>
+
+  <div class="work">
+    <main id="editor"></main>
+    <aside id="comments" class="comments" hidden>
+      <div class="drawer-head">
+        <h2>Comments</h2>
+        <button data-action="toggleComments" class="icon" aria-label="Close">✕</button>
+      </div>
+      <div id="commentList"></div>
+      <p id="commentHint" class="hint">Select text (or place the cursor) and press Ctrl+Alt+M to add a comment.</p>
+    </aside>
+  </div>
+
+  <aside id="settings" class="drawer" hidden>
+    <div class="drawer-head">
+      <h2>Settings</h2>
+      <button data-action="settings" class="icon" aria-label="Close">✕</button>
+    </div>
+    <h3>View</h3>
+    <label>Theme
+      <select id="theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+    <label><span>Text width – <span id="textWidthValue"></span></span>
+      <input type="range" id="textWidth" min="20" max="100" step="1">
+    </label>
+    <h3>Export</h3>
+    <label>Font
+      <select id="font"></select>
+    </label>
+    <label>Heading numbering
+      <select id="headingScheme"></select>
+    </label>
+    <label class="check"><input type="checkbox" id="paraNumbering"> Numbered paragraphs</label>
+    <label>Paragraph numbering
+      <select id="paraScheme"></select>
+    </label>
+    <div class="example" id="example"></div>
+    <label class="check"><input type="checkbox" id="previewNumbering"> Show numbering in editor</label>
+    <label>Comment author
+      <input type="text" id="author" placeholder="Your name">
+    </label>
+    <label>Initials
+      <input type="text" id="initials" placeholder="Initials">
+    </label>
+    <div class="template" id="templateRow">
+      <span>Word template</span>
+      <code id="templateName">Built-in (reference.docx)</code>
+      <div class="row">
+        <button id="chooseTemplate">Choose…</button>
+        <button id="resetTemplate">Use built-in</button>
+      </div>
+    </div>
+    <button id="revertDefaults" class="outline">Revert to defaults</button>
+  </aside>
+
+  <footer class="status">
+    <span id="docName">Untitled.md</span>
+    <span id="dirty"></span>
+    <span class="grow"></span>
+    <span id="message"></span>
+    <span id="words">0 words</span>
+  </footer>
+
+  <script src="vendor/toastui-editor-all.js"></script>
+  <script src="../shared/schemes.js"></script>
+  <script src="../shared/highlights.js"></script>
+  <script src="tools.js"></script>
+  <script src="pandoc-ext.js"></script>
+  <script src="platform.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
