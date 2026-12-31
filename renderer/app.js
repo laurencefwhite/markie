@@ -6,7 +6,7 @@
   const DEFAULTS = {
     font: 'Template default', headingScheme: 'legal', paraNumbering: false,
     paraScheme: 'plain', previewNumbering: true, templatePath: '', author: '', initials: '',
-    theme: 'system', textWidth: 40, highlight: 'yellow', commentWidth: 0
+    theme: 'system', textWidth: 40, highlight: 'yellow', commentWidth: 0, docMap: false, docMapView: 'headings'
   };
   // The desktop app keeps its settings in a file (see electron/main.js); the web version,
   // and a desktop install from before the file existed, in the browser's local storage.
@@ -41,7 +41,8 @@
   document.head.appendChild(numberingStyle);
 
   function markdown() {
-    return MarkiePandoc.fromEditor(editor.getMarkdown());
+    // In the Markdown view the text is saved as typed; paragraphs are separated only for the WYSIWYG view.
+    return MarkiePandoc.fromEditor(editor.getMarkdown(), { raw: !editor.isWysiwygMode() });
   }
 
   function baseName(p) {
@@ -218,6 +219,7 @@
     updateState();
     updateWords(md);
     editor.moveCursorToStart();
+    MarkieMap.render();
   }
 
   function cleanError(e) {
@@ -324,7 +326,9 @@
     nextTab: () => host.switchTab && host.switchTab(1),
     prevTab: () => host.switchTab && host.switchTab(-1),
     highlight: () => MarkieTools.apply('highlight'),
+    underline: () => editor.exec('underline'),
     comment: () => MarkieTools.apply('comment'),
+    toggleMap: () => MarkieMap.toggle(),
     toggleComments: () => {
       panel = $('comments').hidden ? 'shown' : 'hidden';
       renderComments();
@@ -353,23 +357,27 @@
   function renderNumbering() {
     const root = '.toastui-editor-contents';
     let css = '';
+    // The counters are created once, on the document, and the headings and paragraphs only set
+    // them back to 0 (counter-set). A counter-reset on a heading would start a new counter that
+    // Chromium carries on from across later headings, so subsections would not restart.
     const hs = HEADING_SCHEMES[settings.headingScheme];
-    if (settings.previewNumbering && hs.levels && hs.levels.length) {
-      css += `${root} { counter-reset: mh1 mh2 mh3 mh4 mh5 mh6; }\n`;
+    const headings = settings.previewNumbering && hs.levels && hs.levels.length;
+    const paras = settings.previewNumbering && settings.paraNumbering;
+    if (headings || paras) css += `${root} { counter-reset: mh1 mh2 mh3 mh4 mh5 mh6 mp1 mp2 mp3 mp4; }\n`;
+    if (headings) {
       hs.levels.forEach((lvl, i) => {
-        const resets = hs.levels.slice(i + 1).map((_, j) => `mh${i + j + 2}`).join(' ') || 'none';
-        css += `${root} > h${i + 1} { counter-increment: mh${i + 1}; counter-reset: ${resets}; }\n`;
+        const lower = hs.levels.slice(i + 1).map((_, j) => `mh${i + j + 2} 0`).join(' ') || 'none';
+        css += `${root} > h${i + 1} { counter-increment: mh${i + 1}; counter-set: ${lower}; }\n`;
         css += `${root} > h${i + 1}::before { content: ${cssContent(lvl[1], hs.levels, 'mh')}; color: var(--num); }\n`;
       });
-      css += `${root} > .mm-unnumbered { counter-increment: none; counter-reset: none; }\n`;
+      css += `${root} > .mm-unnumbered { counter-increment: none; counter-set: none; }\n`;
       css += `${root} > .mm-unnumbered::before { content: none; }\n`;
     }
-    if (settings.previewNumbering && settings.paraNumbering) {
+    if (paras) {
       const ps = PARA_SCHEMES[settings.paraScheme] || PARA_SCHEMES.plain;
       const content = (i) => cssContent(ps.levels[i][1], ps.levels, 'mp');
       const para = `${root} > p:not(:has(> br:only-child)):not(.mm-image):not(.mm-doc-title):not(.mm-doc-subtitle):not(.mm-fndef):not(.mm-div):not(.mm-styled)`;
-      css += `${root} { counter-reset: mp1 mp2 mp3 mp4; }\n`;
-      css += `${para} { counter-increment: mp1; counter-reset: mp2; position: relative; padding-left: 3em; }\n`;
+      css += `${para} { counter-increment: mp1; counter-set: mp2 0; position: relative; padding-left: 3em; }\n`;
       css += `${para}::before { content: ${content(0)}; position: absolute; left: 0; color: var(--num); }\n`;
       let sel = `${root} > ol`;
       for (let i = 1; i < 4; i++) {
@@ -472,6 +480,7 @@
     renderNumbering();
     renderExample();
     renderTemplate();
+    MarkieMap.refresh();
   }
 
   // Shows the current settings in the drawer's controls and applies them.
@@ -484,6 +493,7 @@
     applyTheme();
     applyTextWidth();
     applyCommentWidth();
+    MarkieMap.set(settings.docMap, settings.docMapView);
     if (save) persist();
     else {
       renderNumbering();
@@ -539,6 +549,17 @@
     persist();
   }
 
+  // A click on a link in the WYSIWYG view opens it. A click that ends a selection does not,
+  // so that the text of a link can still be selected; the Markdown view shows the address to edit.
+  $('editor').addEventListener('click', (e) => {
+    const a = e.button === 0 && e.target.closest && e.target.closest('.toastui-editor-ww-container a[href]');
+    if (!a) return;
+    e.preventDefault();
+    const url = a.getAttribute('href');
+    if (!window.getSelection().isCollapsed) return;
+    host.openLink(url).then((problem) => problem && flash(problem, { error: true }), (err) => flash(cleanError(err), { error: true }));
+  });
+
   document.querySelectorAll('[data-action]').forEach((b) => {
     b.addEventListener('click', () => actions[b.dataset.action]());
   });
@@ -550,7 +571,7 @@
   const SHORTCUTS = {
     s: 'save', 'shift+s': 'saveAs', o: 'open', n: 'new', m: 'toggleMode', ',': 'settings', w: 'close', f: 'find',
     tab: 'nextTab', 'shift+tab': 'prevTab', q: 'quit',
-    'shift+h': 'highlight', 'alt+m': 'comment', 'shift+w': 'exportDocx', 'shift+p': 'exportPdf'
+    'shift+h': 'highlight', 'alt+m': 'comment', u: 'underline', 'shift+d': 'toggleMap', 'shift+w': 'exportDocx', 'shift+p': 'exportPdf'
   };
   // With Alt (Option on a Mac) held, the key pressed is taken from its position on the
   // keyboard: on a Mac, Option changes the character a key gives (Option+M is µ).
@@ -562,7 +583,7 @@
     f: { n: 'new', o: 'open', s: 'save', a: 'saveAs', i: 'importAnnotations', w: 'exportDocx', p: 'exportPdf', t: 'settings', c: 'close', x: 'quit' },
     e: { u: 'undo', r: 'redo', t: 'cut', c: 'copy', a: 'selectAll', f: 'find', h: 'highlight' },
     i: { m: 'comment', h: 'highlight' },
-    v: { w: 'toggleMode', c: 'toggleComments', n: 'nextTab', p: 'prevTab' }
+    v: { w: 'toggleMode', c: 'toggleComments', d: 'toggleMap', n: 'nextTab', p: 'prevTab' }
   };
   let menuKeys = null;
   document.addEventListener('keydown', (e) => {
@@ -610,13 +631,25 @@
       }
     }
     renderComments();
+    MarkieMap.render();
   });
   comments.onChange(renderComments);
+  comments.onChange(MarkieMap.refresh);
   comments.onSelect((id) => showComment(id, false));
   setAuthor();
   if (host.userName) host.userName().then((name) => { osUser = name || ''; setAuthor(); });
   MarkieTools.attach(editor);
   MarkieFind.attach(editor);
+  MarkieMap.attach(editor, {
+    settings: () => settings,
+    open: settings.docMap,
+    view: settings.docMapView,
+    onState: (open, view) => {
+      settings.docMap = open;
+      settings.docMapView = view;
+      persist();
+    }
+  });
   // A setting changed in another tab applies here too (and is not saved again from here).
   if (host.onSettings) {
     host.onSettings((changed) => {

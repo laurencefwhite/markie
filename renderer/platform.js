@@ -50,6 +50,11 @@
     },
     chooseTemplate: null,
     openExternal: null,
+    openLink: async (url) => {
+      if (!/^(https?:|mailto:)/i.test(url)) return 'Only web and email links open from the web version.';
+      window.open(url, '_blank', 'noopener');
+      return null;
+    },
     setState: (state) => {
       dirty = state.dirty;
       document.title = `${state.dirty ? '• ' : ''}${state.name} – Markie`;

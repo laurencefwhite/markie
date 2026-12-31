@@ -21,6 +21,7 @@
       <button data-action="open" title="Open (Ctrl+O)">Open</button>
       <button data-action="save" title="Save (Ctrl+S)">Save</button>
       <span class="sep"></span>
+      <button data-action="toggleMap" id="mapBtn" title="Document map (Ctrl+Shift+D)">Map</button>
       <button data-action="toggleMode" id="modeBtn" title="Toggle WYSIWYG / Markdown (Ctrl+M)">Markdown</button>
       <span class="sep"></span>
       <button data-action="exportDocx" class="accent" title="Export to Word (Ctrl+Shift+W)">Word</button>
@@ -30,6 +31,17 @@
   </header>
 
   <div class="work">
+    <aside id="docmap" class="docmap" hidden>
+      <div class="drawer-head">
+        <div class="dm-tabs" role="tablist">
+          <button data-view="headings" role="tab">Headings</button>
+          <button data-view="notes" role="tab">Highlights &amp; comments</button>
+        </div>
+        <button data-action="toggleMap" class="icon" aria-label="Close">✕</button>
+      </div>
+      <div id="docmapList"></div>
+      <p id="docmapHint" class="hint" hidden></p>
+    </aside>
     <main id="editor"></main>
     <div id="commentGrip" class="grip" title="Drag to resize the comments panel"></div>
     <aside id="comments" class="comments" hidden>
@@ -102,6 +114,7 @@
   <script src="tools.js"></script>
   <script src="find.js"></script>
   <script src="pandoc-ext.js"></script>
+  <script src="docmap.js"></script>
   <script src="platform.js"></script>
   <script src="app.js"></script>
 </body>

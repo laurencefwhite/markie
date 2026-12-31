@@ -25,5 +25,15 @@
     "rcedit": "^4.0.1"
   },
   "productName": "Markie",
-  "private": true
+  "private": true,
+  "overrides": {
+    "prosemirror-state": "1.3.4",
+    "prosemirror-model": "1.16.1",
+    "prosemirror-view": "1.23.13",
+    "prosemirror-transform": "1.4.2",
+    "prosemirror-commands": "1.2.2",
+    "prosemirror-history": "1.2.0",
+    "prosemirror-inputrules": "1.1.3",
+    "prosemirror-keymap": "1.1.5"
+  }
 }

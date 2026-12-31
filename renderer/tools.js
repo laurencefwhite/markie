@@ -167,7 +167,8 @@
   // The palette sits just above the selected text, or below it when there is no room above.
   function placePalette() {
     if (!palette) return;
-    if (pointerDown || mode || menu || !(target || hasSelection())) return hidePalette();
+    // In a tool's mode the palette is shown only for a right-clicked highlight.
+    if (pointerDown || menu || !(target || hasSelection()) || (mode && !target)) return hidePalette();
     const rect = target ? { left: targetPoint[0], width: 0, top: targetPoint[1] - 12, bottom: targetPoint[1] + 12, height: 24 }
       : window.getSelection().getRangeAt(0).getBoundingClientRect();
     if (!rect.width && !rect.height) return hidePalette();
@@ -202,7 +203,7 @@
     palette.className = 'mm-palette';
     palette.hidden = true;
     palette.append(formatButton('bold', 'B', 'Bold (Ctrl+B)'), formatButton('italic', 'I', 'Italic (Ctrl+I)'),
-      formatButton('strike', 'S', 'Strikethrough'), button('highlight'), button('comment'));
+      formatButton('underline', 'U', 'Underline (Ctrl+U)'), formatButton('strike', 'S', 'Strikethrough'), button('highlight'), button('comment'));
     for (const b of palette.querySelectorAll('[data-tool]')) b.title = LABELS[b.dataset.tool];
     document.body.appendChild(palette);
 
@@ -217,7 +218,9 @@
     document.addEventListener('pointerup', (e) => {
       const selecting = pointerDown;
       pointerDown = false;
-      if (selecting) setTimeout(() => afterSelection(e.button === 0 ? e : null), 0);
+      // A right click only brings up the palette (see contextmenu below); it never applies a tool.
+      if (selecting && e.button === 2) setTimeout(placePalette, 0);
+      else if (selecting) setTimeout(() => afterSelection(e.button === 0 ? e : null), 0);
     }, true);
     document.addEventListener('keyup', (e) => {
       if (e.key === 'Shift' || e.shiftKey) setTimeout(afterSelection, 0);
@@ -233,9 +236,9 @@
       closeMenu();
       setMode(null);
     }, true);
-    // A right click on a highlight brings up the palette for it too.
+    // A right click on a highlight brings up the palette for it too, in a tool's mode as well.
     document.addEventListener('contextmenu', (e) => {
-      if (mode || !wysiwyg() || !inEditor(e.target)) return;
+      if (!wysiwyg() || !inEditor(e.target)) return;
       const range = MarkiePandoc.highlightAt(e.clientX, e.clientY);
       if (!range) return;
       e.preventDefault();

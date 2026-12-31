@@ -17,6 +17,8 @@ The app runs as `node_modules\electron\dist\Markie.exe`, a copy of Electron's ex
 
 After `npm install`, the `postinstall` step rebuilds `Markie.exe` and bundles the editor into `renderer/vendor/toastui-editor-all.js` (esbuild).
 
+The ProseMirror packages are pinned (`overrides` in `package.json`) to the last releases before ProseMirror moved to ES classes in 2022 (prosemirror-state 1.3.4, model 1.16.1, view 1.23.13, transform 1.4.2, commands 1.2.2, history 1.2.0, inputrules 1.1.3, keymap 1.1.5). Toast UI Editor 3.2.2 subclasses ProseMirror's classes in the ES5 way, which fails against the later releases: selecting across table cells threw "Class constructor F cannot be invoked without 'new'". Do not lift the pins without testing a selection dragged across table cells.
+
 # Requirements
 
 * Node 20+
@@ -72,12 +74,24 @@ Open (Ctrl+O) accepts .docx, and Markie is listed under "Open with" for .docx fi
 * Tracked changes are taken as accepted.
 * Lost: Word's own numbering formats, comment replies as threads (each reply comes in as a separate comment on the same text), page layout and most direct formatting.
 
+# Document map
+
+The Map button, View > Document map or Ctrl+Shift+D opens a panel on the left (✕ closes it), with two lists:
+
+* Headings – the headings and subheadings, indented by level and numbered as in the editor's numbering preview.
+* Highlights & comments – each highlighted phrase in its colour, and each commented phrase with its comment, in document order.
+
+A click on an entry goes to that place in the document; a click on a comment also selects it in the comments panel. The lists update as the document is edited, and whether the panel is open, and which list it shows, is remembered. The map is shown in the WYSIWYG view only (`renderer/docmap.js`).
+
 # Highlighting and pandoc syntax
 
 * Highlight: the toolbar button (ab) shows the current colour – yellow at first, then the colour last chosen, which is kept with the settings. A click highlights the selection in that colour (or removes it if the whole selection already has it); Ctrl+Shift+H does the same. Holding the button down opens the five colours of the Edge PDF reader (yellow, green, light blue, pink, red) and "no highlight"; the colours are also under Edit > Highlight colour. A double-click keeps the tool on, so that every selection made is highlighted, until Esc or another click on the tool. Yellow is saved as `==text==` (as in Obsidian and Typora) and the other colours as `[==text==]{.green}`, `{.blue}`, `{.pink}`, `{.red}`, which plain pandoc still reads as a (yellow) highlight. The colour values in `shared/highlights.js` are those Edge writes to a PDF.
-* Floating palette: selecting text shows a small palette beside it with bold, italic, strikethrough, highlight and comment. The highlight and comment buttons there behave as in the toolbar. A left or right click inside highlighted text shows the same palette, and its buttons then act on the whole of that highlight; the cursor stays where it was clicked, and the palette goes away on typing or clicking elsewhere.
+* Underline: the toolbar button (U), the palette or Ctrl+U underlines the selection, or removes the underline if all of it is underlined. Saved as pandoc's `[text]{.underline}`, which exports to Word as single underlining and is also what Word import produces. In the Markdown view the U button wraps the selection in that syntax.
+* Floating palette: selecting text shows a small palette beside it with bold, italic, underline, strikethrough, highlight and comment. The highlight and comment buttons there behave as in the toolbar. A left or right click inside highlighted text shows the same palette, and its buttons then act on the whole of that highlight; the cursor stays where it was clicked, and the palette goes away on typing or clicking elsewhere.
 * Title and subtitle: the YAML `title:` and `subtitle:` are edited in place at the top of the document, styled as in the export. The T button cycles a paragraph through title, subtitle and normal, and is how a title is added to a document without one. They are written back to the YAML front matter on save; any other YAML keys are kept but only shown in the Markdown view.
-* The Markdown view (Ctrl+M) is the raw pane: it shows the file exactly as it is saved.
+* The Markdown view (Ctrl+M) is the raw pane: it shows the file exactly as it is saved, and text typed there is saved as typed.
+* Paragraphs: the WYSIWYG view shows each line as a paragraph, and Enter starts a new one on the next line. pandoc reads lines with no blank line between them as one paragraph, so on saving from the WYSIWYG view two lines of running text that follow each other get a blank line between them (a `>` line in a block quote), and export shows them as the separate paragraphs the editor shows. Lists, tables, headings, footnote definitions, code, HTML and the YAML front matter are left as they are.
+* Footnote markers: the editor escapes footnote markers it does not recognise (`\[^n\-camapp\]`); these are put back on saving, whatever the label. A highlight over a footnote marker is saved as one highlight containing it (`==text[^1]==`); highlights that earlier versions saved broken around a marker (`==text==[==^1]==`) are repaired on opening.
 * Footnotes (`[^1]`, `[^1]: …`, `^[inline]`), superscript `^x^`, subscript `~x~` and fenced divs (`::: {custom-style="Quote"}`) stay as text in the WYSIWYG view but are styled, and are no longer escaped on save (`renderer/pandoc-ext.js`).
 * pandoc attributes are applied in the WYSIWYG view and not shown; they stay in the file and can be edited in the Markdown view:
     * images – `![Name](photo.jpg){width="3cm"}` or `{width=120 height=120 .portrait}` sizes the image (a bare number is pixels; cm, mm, in, pt, em and % are used as given) and adds the class `mm-img-portrait`;
@@ -122,6 +136,18 @@ Find (Ctrl+F, or Edit > Find) opens a bar at the top right of the editor: Enter 
 Every menu and menu item has an Alt key: Alt+F, Alt+E, Alt+I and Alt+V open File, Edit, Insert and View, and the underlined letter then chooses an item (Alt+I then M inserts a comment; Alt+F then S saves).
 
 On a Mac, Cmd takes the place of Ctrl and Option the place of Alt in all of these. A Mac has no Alt-key menus, so the Option pairs (Option+I then M, and so on) are handled by Markie itself, in `renderer/app.js`; the Mac keys have not been tried on a Mac.
+
+# Links
+
+A click on a link in the WYSIWYG view opens it:
+
+* a web address in the default browser, and a `mailto:` address in the mail program;
+* a Markdown or text file in a tab;
+* any other file, or a folder, as Windows would open it. A program or script (.exe, .bat, .ps1, .lnk and the like) runs only after a warning.
+
+A local file can be given as a `file:` address in any of its spellings (`file:///C:/…`, `file:\\\C:\…`, `file://server/share/…`), as a full path, or as a path relative to the document's folder. A file that does not exist is reported in the status bar. Other kinds of address (such as `ftp:`) do not open.
+
+A click that ends a selection does not open the link, so the text of a link can still be selected; its address is edited in the Markdown view or with the toolbar's link button. A web address typed without link markup is plain text, as it is for pandoc, and does not open.
 
 # Errors
 

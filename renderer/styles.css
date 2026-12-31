@@ -456,10 +456,13 @@ select:disabled { opacity: 0.5; }
 .mm-format-bold { font-weight: 800; }
 .mm-format-italic { font-style: italic; }
 .mm-format-strike { text-decoration: line-through; }
+.mm-format-underline { text-decoration: underline; }
 
 button.outline { border-color: var(--line); margin-top: 4px; }
 
 .mm-hl-swatch:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.toastui-editor-ww-container .toastui-editor-contents a[href] { cursor: pointer; }
 
 /* Find bar, and the marks on its matches */
 #editor { position: relative; }
@@ -570,4 +573,71 @@ button.outline { border-color: var(--line); margin-top: 4px; }
 .toastui-editor-toolbar .mm-title-btn {
   font: 700 15px/1 Georgia, serif;
   color: #555;
+}
+
+/* Document map: headings, or highlights and comments, on the left */
+.docmap {
+  width: 290px;
+  flex: none;
+  overflow: auto;
+  padding: 10px 8px 16px;
+  background: var(--bar);
+  border-right: 1px solid var(--line);
+}
+
+.docmap[hidden] { display: none; }
+.docmap .drawer-head { gap: 4px; margin-bottom: 8px; }
+.docmap .hint { color: var(--muted); font-size: 12.5px; padding: 0 6px; }
+
+.dm-tabs { display: flex; gap: 2px; }
+.dm-tabs button { font-size: 12.5px; padding: 4px 8px; color: var(--muted); border-radius: 5px; }
+.dm-tabs button.active { color: var(--ink); background: var(--hover); font-weight: 600; }
+
+.dm-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.35;
+  padding: 4px 6px;
+  margin: 1px 0;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+
+.dm-h { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-h1 { font-weight: 600; }
+.dm-h2 { padding-left: 18px; }
+.dm-h3 { padding-left: 30px; color: var(--muted); }
+.dm-h4, .dm-h5, .dm-h6 { padding-left: 42px; color: var(--muted); font-size: 12.5px; }
+.dm-num { color: var(--num); margin-right: 6px; }
+
+.dm-hl-text {
+  font-family: var(--doc-font);
+  background: var(--hl);
+  color: var(--ink);
+  padding: 0 2px;
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.dm-hl-green .dm-hl-text { background: var(--hl-green); }
+.dm-hl-blue .dm-hl-text { background: var(--hl-blue); }
+.dm-hl-pink .dm-hl-text { background: var(--hl-pink); }
+.dm-hl-red .dm-hl-text { background: var(--hl-red); }
+
+.dm-cm { border-left: 3px solid var(--accent); border-radius: 0 5px 5px 0; }
+.dm-cm-text {
+  display: block;
+  font-family: var(--doc-font);
+  background: var(--cm);
+  border-bottom: 1px dotted var(--accent);
+}
+.dm-cm-note { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+
+.toastui-editor-toolbar .mm-u-btn {
+  font: 600 16px/1 'Segoe UI', system-ui, sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: var(--muted);
 }

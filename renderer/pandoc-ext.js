@@ -85,7 +85,7 @@
     }).join('\n');
   }
 
-  const DELIMS = '(?:\\*+|~~|\\[|\\]\\([^)]*\\))';
+  const DELIMS = '(?:\\*+|~~|\\[(?!\\^)|\\]\\([^)]*\\))';
   const FRONT_MATTER = /^---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
   // Title and subtitle are edited in place as paragraphs wrapped in these tags.
   // (The editor's sanitiser only lets standard tags through, hence a marked span.)
@@ -154,14 +154,25 @@
   // formatting by earlier versions (==The ==*==first==*== words==).
   function toEditor(md) {
     store = new Map();
-    return mapOutsideCode(liftTitle(md), (s) => commentsToEditor(s)
+    return mapOutsideCode(liftTitle(md), (s) => commentsToEditor(repairNoteMarks(s))
       .replace(new RegExp(`\\\\?\\[==(?=\\S)([^=\\n]*?\\S)==\\\\?\\]\\{\\.(${OTHER_COLOURS})\\}`, 'g'), '<mark data-hl="$2">$1</mark>')
       // [text]{.pink} and [text]{.mark .pink}: a colour class on its own is that highlight too.
       .replace(new RegExp(`\\[((?:[^[\\]\\n]|\\[[^[\\]\\n]*\\])+?)\\]\\{(?:\\.mark\\s+)?\\.(${NAMES.join('|')})\\}`, 'g'),
         (m, inner, c) => (c === 'yellow' ? `<mark>${inner}</mark>` : `<mark data-hl="${c}">${inner}</mark>`))
       .replace(new RegExp(`==(${DELIMS}+)==`, 'g'), '$1')
-      .replace(/==(?=\S)([^=\n]*?\S)==/g, '<mark>$1</mark>'))
+      .replace(/==(?=\S)([^=\n]*?\S)==/g, '<mark>$1</mark>')
+      // Underline, [text]{.underline}, is an underline mark in the editor.
+      .replace(/\\?\[((?:[^[\]\n]|\[[^[\]\n]*\])+?)\\?\]\{\.underline\}/g, '<u>$1</u>'))
       .split('\n').map(padCells).join('\n');
+  }
+
+  // Earlier versions took the [ of a footnote marker inside a highlight for the start of a link
+  // and split the highlight around it, which broke the marker: ==text==[==^b11]== and, for the
+  // other colours, [==text==]{.pink}[[==^r1]==]{.pink}. These are put back as one highlight
+  // containing the marker: ==text[^b11]== and [==text[^r1]==]{.pink}.
+  function repairNoteMarks(s) {
+    return s.replace(/==\]\{\.(\w+)\}\[\[==\^([^\]\s=]+)\]==\]\{\.\1\}/g, '[^$2]==]{.$1}')
+      .replace(/==\[==\^([^\]\s=]+)\]/g, '[^$1]');
   }
 
   // The editor cannot load a table cell that starts or ends with a comment anchor, so the
@@ -178,7 +189,7 @@
       .map((line) => (/^\s*\|/.test(line) ? line.replace(/(\|\s*)\u200b|\u200b(?=\s*\|)/g, '$1') : line)).join('\n');
   }
 
-  const DELIM = /\*+|~~|\[|\]\([^)]*\)/g;
+  const DELIM = /\*+|~~|\[(?!\^)|\]\([^)]*\)/g;
 
   // What a piece of Markdown would need around it for its bold, italic, strikethrough and
   // link delimiters to pair up: the openers missing before it (nearest first) and the closers
@@ -252,24 +263,66 @@
       s = joinMarks(s, `mk-${c}`);
       s = s.split(`<mk-${c}>`).join(c === 'yellow' ? '==' : '[==').split(`</mk-${c}>`).join(c === 'yellow' ? '==' : `==]{.${c}}`);
     }
+    // <u>x</u> -> [x]{.underline}, joined around other formatting in the same way.
+    if (s.includes('<u>')) s = joinMarks(s, 'u').split('<u>').join('[').split('</u>').join(']{.underline}');
     return s;
   }
 
   // Editor output -> file syntax
-  function fromEditor(md) {
+  function fromEditor(md, opts) {
     let fence = false;
     const lines = unpadCells(md.replace(WIDGET_WRAP, '$1')).split('\n').map((line) => {
       if (/^\s*(```|~~~)/.test(line)) fence = !fence;
       if (fence) return line;
+      // The editor escapes footnote markers it does not recognise: \[^n\-camapp\] -> [^n-camapp].
       line = line
-        .replace(/\\\[\^([^\]\\\s]+)\\\]/g, '[^$1]')
+        .replace(/\\\[\^((?:\\.|[^\]\\\s])+?)\\\]/g, (m, label) => `[^${label.replace(/\\(.)/g, '$1')}]`)
+        .replace(/\\([.,;:!?])(?=\[\^)/g, '$1')
         .replace(/\\~/g, '~')
         .replace(/^(\s*)\* /, '$1- ');
-      if (/^\[\^[^\]]+\]:/.test(line)) line = line.replace(/\\([.,;:!?()])/g, '$1');
+      if (/^\[\^[^\]]+\]:/.test(line)) line = line.replace(/\\([.,;:!?()-])/g, '$1');
       return line;
     });
-    return commentsToFile(lowerTitle(mapOutsideCode(lines.join('\n'), marksToFile)))
-      .replace(/\n*$/, '\n');
+    const out = commentsToFile(lowerTitle(mapOutsideCode(lines.join('\n'), marksToFile)));
+    return (opts && opts.raw ? out : separateParagraphs(out)).replace(/\n*$/, '\n');
+  }
+
+  // The editor shows each line as a paragraph of its own, and Enter puts the new paragraph on
+  // the next line; pandoc reads lines with no blank line between them as one paragraph. So two
+  // lines of running text that follow each other get a blank line between them (in a block
+  // quote, a '>' line). Lists, tables, headings, footnote definitions, code, HTML and the YAML
+  // front matter are left as they are.
+  const NOT_TEXT = /^(?:\s|#{1,6}(?:\s|$)|[-*+](?:\s|$)|\d+[.)](?:\s|$)|\||:::|```|~~~|<|\$\$|\{|[:~](?:\s|$)|[-=*_]{3,}\s*$|=+\s*$|\[\^[^\]\s]+\]:)/;
+  const HARD_BREAK = /(?:\\|\s{2}|<br\s*\/?>)$/;
+
+  function splitQuote(line) {
+    const prefix = /^(?:>\s?)*/.exec(line)[0];
+    return [prefix.replace(/\s+$/, ''), line.slice(prefix.length)];
+  }
+
+  function separateParagraphs(md) {
+    const lines = md.split('\n');
+    const skip = lines.map(() => false);
+    const fm = FRONT_MATTER.exec(md);
+    let i = fm ? fm[0].replace(/\n$/, '').split('\n').length : 0;
+    for (let k = 0; k < i; k++) skip[k] = true;
+    let fence = null;
+    for (; i < lines.length; i++) {
+      const m = /^\s*(`{3,}|~{3,})/.exec(lines[i]);
+      if (fence || m) skip[i] = true;
+      if (fence) { if (m && m[1][0] === fence) fence = null; } else if (m) fence = m[1][0];
+    }
+    const isText = (rest) => rest.trim() !== '' && !NOT_TEXT.test(rest);
+    const out = [];
+    lines.forEach((line, k) => {
+      if (k > 0 && !skip[k] && !skip[k - 1]) {
+        const [qa, a] = splitQuote(lines[k - 1]);
+        const [qb, b] = splitQuote(line);
+        if (qa === qb && isText(a) && isText(b) && !HARD_BREAK.test(a)) out.push(qa);
+      }
+      out.push(line);
+    });
+    return out.join('\n');
   }
 
   const INLINE_RULES = [
@@ -697,6 +750,68 @@
     return [pieces[a].from, pieces[b].to];
   }
 
+  // For the document map: the top-level headings, in document order.
+  function outline() {
+    if (!wwView) return [];
+    const out = [];
+    wwView.state.doc.forEach((node, offset) => {
+      if (node.type.name !== 'heading') return;
+      const text = node.textContent.replace(/\$\$widget\d+\s[^$]*\$\$|\u200b/g, '');
+      const attr = HEADING_ATTR.exec(text);
+      out.push({
+        level: node.attrs.level,
+        text: (attr ? text.slice(0, attr.index) : text).trim(),
+        pos: offset + 1,
+        unnumbered: !!attr && /(^|[\s{])(-|\.unnumbered)(?=[\s}])/.test(attr[0])
+      });
+    });
+    return out;
+  }
+
+  // For the document map: each highlighted phrase (a run of one colour within a paragraph;
+  // comment anchors inside it do not break it) and each comment, in document order.
+  function annotations() {
+    if (!wwView) return [];
+    const type = wwView.state.schema.marks.mark;
+    const out = [];
+    wwView.state.doc.descendants((node, pos) => {
+      if (!node.isTextblock) return true;
+      if (SKIP_BLOCKS.has(node.type.name) || !type) return false;
+      let run = null;
+      node.forEach((child, offset) => {
+        if (child.type.name === 'widget') return;
+        const at = pos + 1 + offset;
+        const mark = child.isText && type.isInSet(child.marks);
+        const colour = mark ? mark.attrs.htmlAttrs['data-hl'] || 'yellow' : null;
+        if (run && colour === run.colour) {
+          run.text += child.text;
+          run.to = at + child.nodeSize;
+          return;
+        }
+        if (run) out.push(run);
+        run = colour ? { kind: 'highlight', colour, text: child.text, from: at, to: at + child.nodeSize } : null;
+      });
+      if (run) out.push(run);
+      return false;
+    });
+    for (const r of ranges) {
+      const c = store.get(r.id);
+      out.push({ kind: 'comment', id: r.id, from: r.from, to: r.to, text: r.anchored, comment: c ? unescapeComment(c.raw) : '', author: c ? c.author : '' });
+    }
+    return out.sort((a, b) => a.from - b.from);
+  }
+
+  // Puts the cursor at a position and scrolls it into view.
+  function reveal(pos, block) {
+    if (!wwView) return;
+    const doc = wwView.state.doc;
+    wwView.dispatch(wwView.state.tr.setSelection(pm.TextSelection.near(doc.resolve(Math.min(pos, doc.content.size)))));
+    wwView.focus();
+    const { node } = wwView.domAtPos(pos);
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    if (el) el.scrollIntoView({ block: block || 'center' });
+  }
+
   const comments = {
     author: '',
     list: () => ranges.map((r) => {
@@ -758,6 +873,35 @@
     return true;
   }
 
+  // Underlines the selection, or removes the underline if all of it is underlined already.
+  function toggleUnderlineCommand(payload, state, dispatch) {
+    const type = state.schema.marks.u;
+    const { from, to, empty } = state.selection;
+    if (!type || empty) return false;
+    const tr = allMarked(state.doc, from, to, type)
+      ? state.tr.removeMark(from, to, type)
+      : state.tr.addMark(from, to, type.create({ htmlAttrs: {} }));
+    dispatch(tr);
+    return true;
+  }
+
+  function allMarked(doc, from, to, type) {
+    let all = true;
+    doc.nodesBetween(from, to, (node) => {
+      if (node.isText && !type.isInSet(node.marks)) all = false;
+    });
+    return all;
+  }
+
+  function toggleMarkdownUnderline(payload, state, dispatch) {
+    const { from, to, empty } = state.selection;
+    if (empty) return false;
+    const text = state.doc.textBetween(from, to, '\n');
+    const m = /^\[([\s\S]*)\]\{\.underline\}$/.exec(text);
+    dispatch(state.tr.insertText(m ? m[1] : `[${text}]{.underline}`, from, to));
+    return true;
+  }
+
   function toggleMarkdownHighlight(payload, state, dispatch) {
     const { from, to, empty } = state.selection;
     if (empty) return false;
@@ -811,26 +955,30 @@
     });
     return {
       toHTMLRenderers: {
-        htmlInline: { mark: tagRenderer('mark'), span: tagRenderer('span') }
+        htmlInline: { mark: tagRenderer('mark'), span: tagRenderer('span'), u: tagRenderer('u') }
       },
       wysiwygPlugins: [decorations],
-      wysiwygCommands: { highlight: toggleMarkCommand, cycleTitle: cycleTitleCommand, addComment: addCommentCommand },
-      markdownCommands: { highlight: toggleMarkdownHighlight, addComment: addMarkdownComment },
+      wysiwygCommands: { highlight: toggleMarkCommand, underline: toggleUnderlineCommand, cycleTitle: cycleTitleCommand, addComment: addCommentCommand },
+      markdownCommands: { highlight: toggleMarkdownHighlight, underline: toggleMarkdownUnderline, addComment: addMarkdownComment },
       toolbarItems: [{
         groupIndex: 0,
         itemIndex: 0,
         item: { name: 'cycleTitle', tooltip: 'Title / subtitle', command: 'cycleTitle', text: 'T', className: 'mm-title-btn' }
       }, {
         groupIndex: 0,
-        itemIndex: 5,
-        item: { name: 'highlight', tooltip: MarkieTools.labels.highlight, el: MarkieTools.button('highlight') }
+        itemIndex: 4,
+        item: { name: 'underline', tooltip: 'Underline (Ctrl+U)', command: 'underline', text: 'U', className: 'mm-u-btn' }
       }, {
         groupIndex: 0,
         itemIndex: 6,
+        item: { name: 'highlight', tooltip: MarkieTools.labels.highlight, el: MarkieTools.button('highlight') }
+      }, {
+        groupIndex: 0,
+        itemIndex: 7,
         item: { name: 'comment', tooltip: MarkieTools.labels.comment, el: MarkieTools.button('comment') }
       }]
     };
   }
 
-  window.MarkiePandoc = { plugin, toEditor, fromEditor, comments, widgetRules, highlightAt };
+  window.MarkiePandoc = { plugin, toEditor, fromEditor, comments, widgetRules, highlightAt, outline, annotations, reveal };
 })();

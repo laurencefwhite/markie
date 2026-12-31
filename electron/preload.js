@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('markieHost', {
   saveSettings: (settings) => ipcRenderer.send('settingsSave', settings),
   setTheme: (theme) => ipcRenderer.send('theme', theme),
   chooseTemplate: () => ipcRenderer.invoke('chooseTemplate'),
+  openLink: (url) => ipcRenderer.invoke('openLink', url),
   openExternal: (filePath) => ipcRenderer.invoke('openExternal', filePath),
   ready: () => ipcRenderer.send('ready'),
   setState: (state) => ipcRenderer.send('state', state),

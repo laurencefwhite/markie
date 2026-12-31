@@ -96,6 +96,7 @@ function buildMenu() {
       submenu: [
         item('Toggle &WYSIWYG / Markdown', 'CmdOrCtrl+M', 'toggleMode'),
         item('&Comments panel', undefined, 'toggleComments'),
+        item('&Document map', 'CmdOrCtrl+Shift+D', 'toggleMap'),
         { type: 'separator' },
         { label: '&Next tab', accelerator: 'Ctrl+Tab', click: () => switchTab(1) },
         { label: '&Previous tab', accelerator: 'Ctrl+Shift+Tab', click: () => switchTab(-1) },
@@ -204,8 +205,9 @@ function destroyTab(tab) {
 function confirmClose(tab) {
   if (!tab.dirty) return Promise.resolve(true);
   activate(tab);
+  // Enter saves; Esc or the dialog's close box cancels (cancelId 2 is not a button).
   const choice = dialog.showMessageBoxSync(win, {
-    type: 'question', buttons: ['Save', "Don't save", 'Cancel'], defaultId: 0, cancelId: 2,
+    type: 'question', title: 'Markie', buttons: ['Save', "Don't save"], defaultId: 0, cancelId: 2, noLink: true,
     message: `Save changes to ${tab.name} before closing?`
   });
   if (choice === 2) return Promise.resolve(false);
@@ -388,6 +390,54 @@ ipcMain.handle('chooseTemplate', async () => {
 });
 
 ipcMain.handle('openExternal', (e, filePath) => shell.openPath(filePath));
+
+// The file a link points to: a file: address in any of its spellings (file:///C:/…, file:\\\C:\…,
+// file://server/share/…), or a path, which is taken from the document's folder unless it is absolute.
+function linkedFile(url, baseDir) {
+  if (!/^file:/i.test(url) && /^[a-z][a-z0-9+.-]+:/i.test(url)) return null;
+  const decode = (x) => { try { return decodeURIComponent(x); } catch (err) { return x; } };
+  const target = (x) => {
+    if (!/^file:/i.test(x)) return x;
+    const rest = x.slice(5).replace(/\\/g, '/');
+    const drive = /^\/*([a-z]:\/.*)$/i.exec(rest);
+    return drive ? drive[1] : (/^\/\/[^/]/.test(rest) ? rest : rest.replace(/^\/+/, '/'));
+  };
+  // The editor hands over the address percent-encoded (a space as %20, a backslash as %5C).
+  const candidates = [];
+  for (const x of [decode(url), url]) candidates.push(target(x), target(x).replace(/[#?].*$/, ''));
+  const paths = candidates.map((c) => path.resolve(baseDir || '', c));
+  return paths.find((p) => fs.existsSync(p)) || paths[0];
+}
+
+const RUNS_CODE = /\.(exe|com|bat|cmd|msi|msp|ps1|vbs|vbe|js|jse|wsf|wsh|scr|lnk|hta|reg|jar|cpl|pif|url|py)$/i;
+
+// A link clicked in the document: a web or email address opens in the default browser or mail
+// program; a Markdown or text file opens in a tab; any other file or folder opens as Windows would
+// open it, after a warning if that would run it as a program. Returns a message if nothing opened.
+ipcMain.handle('openLink', async (e, url) => {
+  if (/^(https?:|mailto:)/i.test(url)) {
+    shell.openExternal(url);
+    return null;
+  }
+  const tab = tabOf(e);
+  const file = linkedFile(url, tab && tab.path ? path.dirname(tab.path) : null);
+  if (!file) return `This kind of link does not open from Markie: ${url}`;
+  if (!(tab && tab.path) && !/^file:/i.test(url) && !path.isAbsolute(url)) return 'Save the document first: this link is relative to its folder.';
+  if (!fs.existsSync(file)) return `Not found: ${file}`;
+  if (/\.(md|markdown|txt)$/i.test(file) && fs.statSync(file).isFile()) {
+    openInTab(file);
+    return null;
+  }
+  if (RUNS_CODE.test(file)) {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning', buttons: ['Run', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+      message: `This link runs a program or script:\n${file}`,
+      detail: 'Run it only if you trust this document.'
+    });
+    if (choice !== 0) return null;
+  }
+  return (await shell.openPath(file)) || null;
+});
 
 ipcMain.on('ready', showWindow);
 
