@@ -3,3 +3,4 @@ renderer/vendor/
 dist/
 old/
 /*.pdf
+pandoc-bin/

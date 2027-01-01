@@ -8,7 +8,7 @@ const JSZip = require('jszip');
 const { PDFDocument } = require('pdf-lib');
 
 const DEFAULT_TEMPLATE = path.join(__dirname, '..', 'templates', 'reference.docx');
-const PANDOC = process.env.MARKIE_PANDOC || 'pandoc';
+const PANDOC = require('./pandoc-path').pandocPath();
 const STRIP_STYLES = process.env.MARKIE_STRIP_STYLES ||
   path.join(os.homedir(), '.claude', 'tools', 'docx_strip_unused_styles.py');
 const PYTHON = process.env.MARKIE_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');

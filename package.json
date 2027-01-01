@@ -8,10 +8,12 @@
     "server": "node server/server.js",
     "build": "esbuild build/editor-entry.js --bundle --minify --format=iife --global-name=toastui --outfile=renderer/vendor/toastui-editor-all.js",
     "postinstall": "npm run build && npm run brand",
-    "brand": "node build/brand-exe.js"
+    "brand": "node build/brand-exe.js",
+    "dist:win": "node build/fetch-pandoc.js win-x64 win-arm64 && electron-builder --win --x64 && electron-builder --win --arm64",
+    "dist:mac": "node build/fetch-pandoc.js mac-x64 mac-arm64 && electron-builder --mac --x64 --arm64"
   },
-  "author": "",
-  "license": "UNLICENSED",
+  "author": "Laurence White",
+  "license": "AGPL-3.0-only",
   "dependencies": {
     "@toast-ui/editor": "^3.2.2",
     "@xmldom/xmldom": "^0.8.10",
@@ -21,6 +23,7 @@
   },
   "devDependencies": {
     "electron": "^33.4.11",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.24.2",
     "rcedit": "^4.0.1"
   },
@@ -35,5 +38,73 @@
     "prosemirror-history": "1.2.0",
     "prosemirror-inputrules": "1.1.3",
     "prosemirror-keymap": "1.1.5"
+  },
+  "build": {
+    "appId": "com.laurencewhite.markie",
+    "productName": "Markie",
+    "copyright": "Copyright © 2027 Laurence White",
+    "asar": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "renderer/**",
+      "core/**",
+      "shared/**",
+      "templates/**",
+      "build/icon.*",
+      "LICENSE",
+      "package.json",
+      "!pandoc-bin/**",
+      "!server/**",
+      "!old/**"
+    ],
+    "extraResources": [
+      {
+        "from": "pandoc-bin/${os}-${arch}",
+        "to": "pandoc"
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "name": "Markdown document",
+        "role": "Editor"
+      },
+      {
+        "ext": "docx",
+        "name": "Word document",
+        "role": "Viewer"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "license": "LICENSE",
+      "artifactName": "Markie-Setup-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg"
+      ],
+      "identity": "-"
+    },
+    "dmg": {
+      "artifactName": "Markie-${version}-${arch}.${ext}"
+    }
   }
 }

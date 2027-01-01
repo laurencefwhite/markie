@@ -275,7 +275,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'tabs.html'));
   win.on('page-title-updated', (e) => e.preventDefault());
   win.on('resize', layout);
-  const first = openTab(documentArg(process.argv, process.cwd()));
+  const first = openTab(macFile || documentArg(process.argv, process.cwd()));
   // If the page never reports that it is ready, the window is shown anyway.
   first.view.webContents.once('did-finish-load', () => setTimeout(showWindow, 5000));
   first.view.webContents.once('did-fail-load', showWindow);
@@ -506,6 +506,15 @@ ipcMain.on('closeNow', (e) => {
 ipcMain.on('closeAborted', (e) => {
   const tab = tabOf(e);
   if (tab && tab.saved) tab.saved(false);
+});
+
+// macOS passes a double-clicked file in an event, not on the command line.
+let macFile = null;
+app.on('open-file', (e, file) => {
+  e.preventDefault();
+  if (!isDocument(file)) return;
+  if (win) openInTab(file);
+  else macFile = file;
 });
 
 app.on('second-instance', (e, argv, dir) => {

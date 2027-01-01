@@ -6,7 +6,7 @@ const JSZip = require('jszip');
 const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
 const { NAMES, FROM_WORD } = require('../shared/highlights');
 
-const PANDOC = process.env.MARKIE_PANDOC || 'pandoc';
+const PANDOC = require('./pandoc-path').pandocPath();
 const FILTER = path.join(__dirname, 'docx-import.lua');
 // Markdown the editor can display: pipe tables, plain decimal lists, Unicode punctuation.
 const WRITER = 'markdown+mark-grid_tables-multiline_tables-simple_tables-fancy_lists-smart-raw_attribute-link_attributes';

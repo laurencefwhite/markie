@@ -3,7 +3,27 @@ title: Markie
 subtitle: A lightweight WYSIWYG Markdown editor with Word and PDF export
 ---
 
-# Running it
+# Installing
+
+Installers are on the [Releases](https://github.com/laurencefwhite/markie/releases) page:
+
+* Windows (64-bit Intel and AMD): `Markie-Setup-<version>-x64.exe`
+* Windows on ARM: `Markie-Setup-<version>-arm64.exe`
+* Mac with Apple silicon: `Markie-<version>-arm64.dmg`
+* Mac with an Intel processor: `Markie-<version>-x64.dmg`
+
+Each installer includes pandoc, so Word export and import need nothing else. Windows on ARM uses the x64 build of pandoc, which runs under Windows' x64 emulation, because pandoc has no Windows ARM build. PDF export also needs Microsoft Word on Windows, or LibreOffice.
+
+The installers are not code-signed:
+
+* Windows: SmartScreen shows "Windows protected your PC". Choose More info, then Run anyway.
+* Mac: macOS may refuse to open Markie the first time. Open System Settings > Privacy & Security and choose Open Anyway. If macOS says Markie "is damaged", run `xattr -cr /Applications/Markie.app` in Terminal.
+
+The installers register Markie for `.md`, `.markdown` and `.docx` files, so it appears under "Open with".
+
+To build the installers: `npm run dist:win` on Windows, `npm run dist:mac` on a Mac. Each first downloads pandoc into `pandoc-bin/` (`build/fetch-pandoc.js`). Pushing a tag such as `v0.1.0` builds all four on GitHub Actions and attaches them to a release of that name (`.github/workflows/release.yml`).
+
+# Running it from source
 
 Desktop (Electron): double-click `Markie.cmd`, or run `npm start`. A file path passed on the command line opens on start-up, so the app can be used with "Open with".
 
@@ -21,8 +41,8 @@ The ProseMirror packages are pinned (`overrides` in `package.json`) to the last 
 
 # Requirements
 
-* Node 20+
-* pandoc on PATH (or set `MARKIE_PANDOC`)
+* Node 20+ (running from source only)
+* pandoc: the copy bundled with an installed Markie, otherwise pandoc on PATH (or set `MARKIE_PANDOC`)
 * PDF export: Microsoft Word on Windows (COM, via `core/word_to_pdf.ps1`), otherwise LibreOffice (`soffice`). Set `MARKIE_PDF_ENGINE=libreoffice` to force LibreOffice.
 * Optional: `~/.claude/tools/docx_strip_unused_styles.py` is run on each Word export if present (override with `MARKIE_STRIP_STYLES`, Python with `MARKIE_PYTHON`).
 
@@ -33,6 +53,7 @@ Open with the cog button or Ctrl+,. Settings are remembered between sessions: th
 View:
 
 * Theme – System (follows Windows), Light or Dark.
+* Spelling – UK English (the default) or US English, for the spelling check in the editor. On a Mac, macOS chooses the spelling language. The web version uses the browser's.
 * Text width – the width of the text column in the WYSIWYG view, as a share of the window: 40% by default. The column is centred and follows the window as it is resized, kept between 560px and 1,400px; the slider's 100% setting is full width with no cap.
 
 Export:
@@ -162,3 +183,11 @@ A save that fails (for example because the file is locked by another program) is
 * In the PDF export, a comment that covers both highlighted and plain text is drawn on the plain part only, and a second comment on the same words is attached without drawing the highlight twice.
 * A PDF whose text is not in reading order, or is a scan, may give annotations that cannot be placed.
 * Unnumbered headings (`{-}`) in a Word document come back as ordinary headings.
+
+# Licence
+
+Copyright © 2027 Laurence White.
+
+Markie is free software: you can redistribute it and modify it under the terms of the GNU Affero General Public License, version 3 (see `LICENSE`). It comes with no warranty. Anyone who distributes a modified version, or runs one as a service over a network, must make their source code available under the same licence.
+
+The installers include pandoc, which is free software under the GNU General Public License, version 2 or later: its licence and a link to its source code are installed with it, in the `pandoc` folder of Markie's resources.
