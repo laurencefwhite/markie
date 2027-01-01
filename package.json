@@ -105,6 +105,7 @@
     },
     "dmg": {
       "artifactName": "Markie-${version}-${arch}.${ext}"
-    }
+    },
+    "publish": null
   }
 }
