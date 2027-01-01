@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, dialog, Menu, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, Menu, shell, nativeTheme, session } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -454,6 +454,21 @@ ipcMain.on('state', (e, state) => {
 // so that they survive however the app is closed.
 const SETTINGS_FILE = path.join(userData, 'settings.json');
 
+function readSettings() {
+  try {
+    return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+  } catch (err) {
+    return null;
+  }
+}
+
+// UK English unless US English is chosen. macOS picks the spelling language itself.
+function applySpelling(settings) {
+  if (MAC) return;
+  const lang = settings && settings.spelling === 'en-US' ? 'en-US' : 'en-GB';
+  try { session.defaultSession.setSpellCheckerLanguages([lang]); } catch (err) { /* keep the current language */ }
+}
+
 ipcMain.on('settingsLoad', (e) => {
   try {
     e.returnValue = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
@@ -464,6 +479,7 @@ ipcMain.on('settingsLoad', (e) => {
 
 // A change made in one tab is passed to the others.
 ipcMain.on('settingsSave', (e, settings) => {
+  applySpelling(settings);
   for (const tab of tabs) {
     if (tab.view.webContents !== e.sender) tab.view.webContents.send('settings', settings);
   }
@@ -504,6 +520,7 @@ app.on('second-instance', (e, argv, dir) => {
 
 app.whenReady().then(() => {
   if (!primary) return;
+  applySpelling(readSettings());
   createSplash();
   buildMenu();
   createWindow();

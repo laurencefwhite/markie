@@ -6,7 +6,7 @@
   const DEFAULTS = {
     font: 'Template default', headingScheme: 'legal', paraNumbering: false,
     paraScheme: 'plain', previewNumbering: true, templatePath: '', author: '', initials: '',
-    theme: 'system', textWidth: 40, highlight: 'yellow', commentWidth: 0, docMap: false, docMapView: 'headings'
+    theme: 'system', textWidth: 40, highlight: 'yellow', commentWidth: 0, docMap: false, docMapView: 'headings', spelling: 'en-GB'
   };
   // The desktop app keeps its settings in a file (see electron/main.js); the web version,
   // and a desktop install from before the file existed, in the browser's local storage.
@@ -485,7 +485,7 @@
 
   // Shows the current settings in the drawer's controls and applies them.
   function showSettings(save = true) {
-    for (const id of ['font', 'headingScheme', 'paraScheme', 'theme', 'textWidth', 'author', 'initials']) $(id).value = settings[id];
+    for (const id of ['font', 'headingScheme', 'paraScheme', 'spelling', 'theme', 'textWidth', 'author', 'initials']) $(id).value = settings[id];
     for (const id of ['paraNumbering', 'previewNumbering']) $(id).checked = settings[id];
     if (host.setTheme) host.setTheme(settings.theme);
     MarkieTools.setColour(settings.highlight);
@@ -511,7 +511,7 @@
       settings = { ...DEFAULTS };
       showSettings();
     };
-    for (const id of ['font', 'headingScheme', 'paraScheme']) {
+    for (const id of ['font', 'headingScheme', 'paraScheme', 'spelling']) {
       $(id).value = settings[id];
       $(id).onchange = () => { settings[id] = $(id).value; persist(); };
     }
